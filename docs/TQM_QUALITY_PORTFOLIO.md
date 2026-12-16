@@ -73,3 +73,75 @@ From `HOQ_and_Benchmarking.xlsx` (44 Stakeholder WHATs × 12 Engineering HOWs):
 | **#10** | **H5** | Reservations & Parking Permits | `498` | `6.9%` | Overlap capacity check, auto-expiry, active permit waiver |
 | **#11** | **H9** | Maintenance, Assets & Safety | `386` | `5.3%` | Auto-quarantine `MAINTENANCE` slot + Supervisor reopen verification |
 | **#12** | **H1** | Customer & Vehicle Records | `117` | `1.6%` | Shared multi-location customer/vehicle registry, plate validation |
+
+---
+
+## 5. Defect Logs & SQC Checksheet
+
+### 5.1 Pre-Standardization Defect Checksheet (**Sample Baseline Data** — *N = 50 observations*)
+*Used to prioritize operational and documentation interventions prior to system Poka-Yoke deployment:*
+
+| Defect Type | Tally Marks | Frequency | % Share | Cumulative % | Classification |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| Concurrent Bay Claim / Slot Friction | `|||| |||| ||||` | 14 | `28.0%` | `28.0%` | Vital Few (80/20) |
+| Lost / Unscanned QR Ticket Delays | `|||| |||| |` | 11 | `22.0%` | `50.0%` | Vital Few (80/20) |
+| Unclear Error Recovery Instructions (**Q10**) | `|||| ||||` | 9 | `18.0%` | `68.0%` | Vital Few (80/20) |
+| Grace Period / Daily Cap Fee Disputes | `|||| ||` | 7 | `14.0%` | `82.0%` | Borderline / Tariff Clarity |
+| Faulty Barrier/Bay Left Open for Entry | `||||` | 5 | `10.0%` | `92.0%` | Useful Many |
+| Role Screen Navigation Confusion (**Q10**) | `||||` | 4 | `8.0%` | `100.0%` | Useful Many |
+| **Total Sample Observations** | — | **50** | **100%** | — | **Sample Pre-Audit Baseline** |
+
+### 5.2 Live Operational Defect & CAPA Registry (**Live Database Records**)
+Operational defects recorded dynamically via `POST /api/tqm` and closed via `PATCH /api/tqm` are persisted in PostgreSQL (`Defect` + `CorrectiveAction`) with `isSampleData` flags so real defects (`Live Record`) remain distinguishable from seeded demonstration examples (`Sample Data`).
+
+---
+
+## 6. Pareto Analysis (80/20 Principle)
+
+Two complementary Pareto analyses drive prioritization in ParkFlow TQM:
+1. **Risk-Weighted Pareto (Process FMEA):** Out of `1,248` total initial RPN points across `PFM-01`–`PFM-12`, the **top 5 risks** (`PFM-01` `160`, `PFM-02` `144`, `PFM-03` `144`, `PFM-04` `128`, `PFM-05` `108`) contribute **`684` RPN (`54.8%`)**, while adding `PFM-06`–`PFM-08` reaches `966` RPN (**`77.4%`**, near the `80%` inflection point). Eliminating these vital-few risks cuts aggregate FMEA RPN by **`89.1%`** (`1,248 → 136`).
+2. **Frequency Pareto (Sample Checksheet):** Top **4 defect categories** account for **`41 / 50` (`82.0%`)** of pre-standardization friction; **Q10 Documentation & Guidance gaps** (`Unclear Error Recovery` + `Role Navigation Confusion`) represent **`26.0%`** directly and reinforce every operational recovery step.
+
+---
+
+## 7. Ishikawa (Fishbone) 5M Root-Cause Analysis
+
+**Effect Under Study:** *Double Slot Allocation, Billing Drift, Cross-Area Leaks & Exit Violations*
+
+```mermaid
+flowchart LR
+    P1[Rushed Gate Entries] --> P[PEOPLE / STAFF]
+    P2[Wrong Vehicle Class Selected] --> P
+    P3[Self-Approved Refunds] --> P
+
+    PR1[Missing Lost-Ticket Check] --> PR[PROCESS / WORKFLOW]
+    PR2[Unlogged Offline Overrides] --> PR
+    PR3[Stale Booking Holds] --> PR
+
+    C1[Simultaneous Bay Claim] --> C[CONTROLS & RULES]
+    C2[Unverified Retry Payments] --> C
+    C3[Cross-Site Scope Overlap] --> C
+
+    R1[Stale Bay Occupancy] --> R[RECORDS & DATA]
+    R2[Missing Audit Trail] --> R
+    R3[Inconsistent Plate Format] --> R
+
+    E1[Faulty Barrier / EV Bay Open] --> E[EQUIPMENT & INFRA]
+    E2[Repeat Exit QR Scans] --> E
+    E3[Scanner / ANPR Outage] --> E
+
+    P --> FX((Effect: Alloc Conflicts & Leakage))
+    PR --> FX
+    C --> FX
+    R --> FX
+    E --> FX
+```
+
+---
+
+## 8. PDCA Continuous Improvement Cycle (Verified Execution)
+
+1. **PLAN:** Audited baseline Python/Tkinter/SQLite limitations against SRS (`FR-01`..`FR-44`) and HOQ (`H1`–`H12`). Identified top 5 FMEA failure modes (`PFM-01`..`PFM-05`) and 8 concrete Q10 documentation/TQM workflow gaps (logged as GitHub Issues `#1`–`#8`).
+2. **DO:** Implemented normalized Neon PostgreSQL schema, ACID Poka-Yoke entry/exit locks, maker-checker refunds, 14-role multi-area scope isolation, CAPA lifecycle `PATCH /api/tqm`, interactive TQM toolkit, Role Quick-Guide Help Center, `SOP-01`..`SOP-09`, and JSDoc invariants.
+3. **CHECK:** Verified mathematically via Vitest unit tests, concurrency & rollback scripts against live Neon PostgreSQL, Playwright cross-role & responsive UI tests, and live Vercel deployment smoke checks.
+4. **ACT:** Closed defects discovered during audits (client secret placeholder scrub, TQM severity dropdown & CAPA workflow, About 14-role alignment, Location column on public tariff table), documented remaining hardware/test-gateway boundaries explicitly, and locked controlled version history (`v3.1`).
