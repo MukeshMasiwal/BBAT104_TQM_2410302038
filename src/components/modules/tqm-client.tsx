@@ -82,13 +82,16 @@ export function TqmClient({
       setErr(d.error || "Failed to record defect");
       return;
     }
+    const d = await res.json();
+    if (d.defect) {
+      setDefects((prev) => [d.defect, ...prev]);
+    }
     setTitle("");
     setDescription("");
     setActionPlan("");
     setOwnerName("");
     setAssetId("");
     setSeverity("MEDIUM");
-    loadTqm();
   }
 
   async function handleUpdateDefectStatus(
@@ -108,7 +111,12 @@ export function TqmClient({
         setErr(d.error || "Failed to update CAPA status");
         return;
       }
-      await loadTqm();
+      const d = await res.json();
+      if (d.defect) {
+        setDefects((prev) => prev.map((row) => (row.id === defectId ? d.defect : row)));
+      } else {
+        await loadTqm();
+      }
     } finally {
       setBusyId(null);
     }
