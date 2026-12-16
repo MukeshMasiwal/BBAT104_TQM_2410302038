@@ -13,6 +13,11 @@ export interface PaymentGatewayResponse {
   message: string;
 }
 
+/**
+ * Payment gateway abstraction separating physical counter cash handling from digital gateways.
+ * `TestDigitalPaymentProvider` (`isTestMode: true`) explicitly marks simulated UPI/Card transactions
+ * so evaluators and operators never confuse academic test runs with live banking settlements.
+ */
 export interface PaymentProvider {
   name: string;
   isTestMode: boolean;
@@ -59,6 +64,10 @@ class TestDigitalPaymentProvider implements PaymentProvider {
   }
 }
 
+/**
+ * Resolves the payment processor adapter for the requested method.
+ * Always defaults non-CASH methods to `TEST_DIGITAL_GATEWAY` until production merchant keys are configured.
+ */
 export function getPaymentProvider(methodCode: string): PaymentProvider {
   if (methodCode.toUpperCase() === "CASH") {
     return new CashPaymentProvider();

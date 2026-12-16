@@ -47,6 +47,11 @@ export async function GET() {
   }
 }
 
+/**
+ * Initiates a refund request (`POST /api/billing/refunds`).
+ * Enforces TQM Poka-Yoke controls: only `SUCCESS` payments in the operator's location scope
+ * can be refunded, and cumulative non-rejected refunds cannot exceed the settled payment total.
+ */
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "create");
@@ -119,6 +124,11 @@ export async function POST(request: Request) {
   }
 }
 
+/**
+ * Reviews a pending refund (`PATCH /api/billing/refunds`) under Maker-Checker governance.
+ * Requires `approve` permission, enforces location scope isolation, and blocks self-approval
+ * (`refund.requestedBy === user.id`) before atomically updating Approval, Refund, Payment & Bill.
+ */
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "approve");
