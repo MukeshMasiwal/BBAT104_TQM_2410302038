@@ -23,6 +23,11 @@ const updateReservationSchema = z.object({
   status: z.enum(["CANCELLED", "CONFIRMED", "EXPIRED", "NO_SHOW"]),
 });
 
+/**
+ * Lists reservations within the caller's authorized location scope (`GET /api/reservations`).
+ * Proactively expires elapsed `CONFIRMED` bookings (`endTime < now`) before returning rows
+ * so stale reservations never silently consume booking capacity.
+ */
 export async function GET(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "view");
@@ -73,6 +78,11 @@ export async function GET(request: Request) {
   }
 }
 
+/**
+ * Creates a capacity-checked reservation (`POST /api/reservations`).
+ * Compares compatible operational slot count against overlapping active bookings
+ * `[startTime < end && endTime > start]` to guarantee zero overbooking at the DB layer.
+ */
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "create");

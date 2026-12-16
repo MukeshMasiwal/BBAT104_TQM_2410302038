@@ -50,6 +50,12 @@ export async function GET() {
   }
 }
 
+/**
+ * Reports an asset/equipment fault (`POST /api/maintenance`).
+ * TQM Fail-Safe Control: flagging an asset `FAULTY` atomically transitions any linked
+ * `AVAILABLE` bay to `MAINTENANCE` and appends a `SlotStatusHistory` entry to prevent
+ * operators from assigning drivers into unsafe or out-of-service bays.
+ */
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M07_MAINTENANCE", "create");
@@ -126,6 +132,11 @@ export async function POST(request: Request) {
   }
 }
 
+/**
+ * Updates maintenance work orders (`PATCH /api/maintenance`).
+ * Verification Gate: reopening a quarantined slot (`verifyReopen: true`) is restricted to
+ * Supervisors, Managers, and Admins so repaired equipment is independently inspected first.
+ */
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M07_MAINTENANCE", "edit");
