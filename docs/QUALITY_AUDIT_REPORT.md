@@ -79,3 +79,18 @@
 - [x] 5 Mandatory Q10 Features (`README.md`, `USER_MANUAL.md` + `SOP_MANUAL.md`, `/dashboard/help`, `/dashboard/about`, Inline JSDoc) verified
 - [x] 30+ GitHub commits (`31` commits) & GitHub Issues (`#1`–`#8`) closed
 - [ ] Push final commits to `origin main` and confirm Vercel production deployment updates from `2c5ead1` to latest `HEAD`
+
+---
+
+## 6. Post-Deployment Production Verification (`https://bbat-104-tqm-2410302038.vercel.app`)
+
+- **Verified Production Deployment:** `dpl_A3hyUNtBeXyY8CC7xWPvJtbtTV9x` (`READY`, zero alias errors) tracking commit `8f307ab` (includes Q10 Audit `394e777`, CAPA round-trip fix `c13ffda`, and login/logout hard-navigation fix `8f307ab`).
+- **Health Endpoint (`/api/health`):** `{"status":"ok","database":"connected"}` against live Neon PostgreSQL.
+
+| Check ID | Production Scenario Verified Live | Result | Evidence Screenshot |
+| :---: | :--- | :---: | :--- |
+| **LIVE-01** | Public portal live slots (`29/32`), multi-location tariffs (`LOC-MAIN`/`LOC-NORTH`), academic footer & Sign In link | **PASS** | `docs/evidence/prod_01_portal.png` |
+| **LIVE-02** | Global Super Admin `/dashboard/about` (`14 RBAC roles`, `2026–27`, `Q10`, boundaries, `v3.1`) & `/dashboard/help` (14-role Quick-Guide, 6 FAQ categories, Error Recovery Playbook, zero exposed secrets) | **PASS** | `docs/evidence/prod_02_about.png`, `docs/evidence/prod_03_help.png` |
+| **LIVE-03** | Role access parity: Entry Operator & Customer access `/dashboard/help` & `/dashboard/about`; blocked from `/dashboard/tqm` (redirect) & `/api/tqm` (`403`) | **PASS** | Automated live Playwright check |
+| **LIVE-04** | Auditor `/dashboard/tqm`: Live DB KPIs, all 4 Toolkit tabs (`SIPOC & CTQ`, `FMEA Matrix`, `Pareto & Checksheet`, `PDCA Cycle`) & full live CAPA lifecycle (`POST -> OPEN -> IN_PROGRESS -> VERIFIED`) | **PASS** | `docs/evidence/prod_04_tqm_fmea.png`, `docs/evidence/prod_05_tqm_capa.png` |
+| **LIVE-05** | Area Super Admin (`LOC-MAIN`) strictly isolated from `LOC-NORTH` TQM locations & defects on production | **PASS** | Automated live Playwright check |
