@@ -1,20 +1,39 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AccordionItem } from "@/components/ui/accordion";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { BookOpen, HelpCircle, Search, ShieldAlert } from "lucide-react";
+import { AlertTriangle, BookOpen, HelpCircle, Search, ShieldAlert } from "lucide-react";
+
+type FaqCategory =
+  | "Entry & Exit"
+  | "Billing & Refunds"
+  | "Reservations & Permits"
+  | "Slots & Maintenance"
+  | "Security, RBAC & Multi-Area"
+  | "TQM Quality & Customer";
 
 interface FaqEntry {
   id: string;
-  category: "Entry & Exit" | "Billing & Refunds" | "Slots & Maintenance" | "Security & RBAC";
+  category: FaqCategory;
   question: string;
   answer: string;
 }
+
+const CATEGORIES: Array<"ALL" | FaqCategory> = [
+  "ALL",
+  "Entry & Exit",
+  "Billing & Refunds",
+  "Reservations & Permits",
+  "Slots & Maintenance",
+  "Security, RBAC & Multi-Area",
+  "TQM Quality & Customer",
+];
 
 const FAQS: FaqEntry[] = [
   {
@@ -22,56 +41,126 @@ const FAQS: FaqEntry[] = [
     category: "Entry & Exit",
     question: "How does automatic slot allocation prevent double booking?",
     answer:
-      "During vehicle entry, ParkFlow uses an atomic database compare-and-swap update inside a PostgreSQL transaction alongside a unique activeSlotId constraint on ParkingSession. If two operators attempt to claim the same slot simultaneously, only one succeeds and the other is automatically assigned the next compatible slot or receives a conflict alert.",
+      "During vehicle entry, ParkFlow uses an atomic compare-and-swap slot lock inside a database transaction alongside a unique active-slot constraint. If two entry operators attempt to claim the same bay simultaneously, only one succeeds and the second operator receives a slot conflict alert or is assigned the next compatible available bay.",
   },
   {
     id: "faq-2",
     category: "Entry & Exit",
     question: "Why is a vehicle rejected with 'already has an active parking session'?",
     answer:
-      "Poka-Yoke duplicate-entry protection prevents issuing two active tickets for the same vehicle registration number. Locate the existing session in the Exit Verification tab or Active Sessions list to settle and close it first.",
+      "Poka-Yoke duplicate-entry protection prevents issuing two active tickets for the same vehicle registration number. Open the Exit Verification tab or Active Sessions table to locate, bill, settle, and close the prior session first.",
   },
   {
     id: "faq-3",
     category: "Entry & Exit",
     question: "How do I handle a lost parking ticket at exit?",
     answer:
-      "Search the vehicle by registration number in Exit Verification, check 'Lost Ticket Case (adds penalty fee)', and click 'Generate Bill'. The system applies the configured lost-ticket fee from the active Rate Plan. Exceptional waivers require Supervisor or Manager approval.",
+      "Lookup the vehicle using its normalized registration number in Exit Verification, enable 'Lost Ticket Case (adds penalty fee)', and click 'Generate Bill'. The configured lost-ticket fee from the location's active Rate Plan is added automatically. Exceptional fee waivers require Supervisor or Manager approval.",
   },
   {
     id: "faq-4",
-    category: "Billing & Refunds",
-    question: "How are parking fees, grace periods, and daily caps calculated?",
+    category: "Entry & Exit",
+    question: "Can a closed QR ticket be scanned again to re-enter or exit twice?",
     answer:
-      "Stays within the configured grace period (default 15 minutes) are charged ₹0. Beyond the grace period, duration is rounded up to the nearest hour and multiplied by the vehicle category's hourly rate, capped at the daily maximum rate per 24-hour block. Active monthly/annual permits waive base charges.",
+      "No. Closed sessions (CLOSED or EXCEPTION_CLOSED) mark the QR ticket as USED (or LOST) and clear the active bay assignment. Re-scanning a closed QR pass is rejected so tickets cannot be reused fraudulently.",
   },
   {
     id: "faq-5",
     category: "Billing & Refunds",
-    question: "Why can't I approve a refund that I requested?",
+    question: "How are parking fees, grace periods, and daily caps calculated?",
     answer:
-      "ParkFlow enforces Maker-Checker financial controls: the staff member who initiates a refund request cannot approve or reject it. A Finance Officer, Parking Manager, or Admin must review and approve the refund.",
+      "Stays within the configured grace period (default 15 minutes) are charged ₹0. Beyond the grace period, stay duration is rounded up to the nearest full hour and multiplied by the vehicle category's hourly rate, capped at the daily maximum rate per 24-hour block. Active monthly, annual, or corporate permits waive base parking charges.",
   },
   {
     id: "faq-6",
     category: "Billing & Refunds",
-    question: "Are digital UPI/Card payments connected to a live bank?",
+    question: "Why can't I approve a refund that I requested?",
     answer:
-      "No. Until live gateway merchant credentials are configured, digital payments run through the clearly labelled TEST_DIGITAL_GATEWAY (isTestMode: true) with idempotency protection to prevent duplicate charges.",
+      "ParkFlow enforces Maker-Checker financial controls: the staff member who creates a refund request cannot approve or reject it. A second authorized Finance Officer, Parking Manager, Area Super Admin, or Global Admin must review and decide the request.",
   },
   {
     id: "faq-7",
-    category: "Slots & Maintenance",
-    question: "What happens when an asset or slot is marked faulty?",
+    category: "Billing & Refunds",
+    question: "Are digital UPI/Card payments connected to a live bank?",
     answer:
-      "Reporting a fault on an asset in Maintenance & Assets marks the asset FAULTY and automatically moves any linked available slot to MAINTENANCE so it cannot be allocated. Reopening a blocked/maintenance slot requires Supervisor or Manager verification.",
+      "No. Until live gateway merchant credentials are configured, digital UPI and Card settlements run through the explicitly labelled TEST_DIGITAL_GATEWAY (isTestMode: true) with idempotency keys preventing duplicate charges on retries.",
   },
   {
     id: "faq-8",
-    category: "Security & RBAC",
-    question: "How are role permissions enforced?",
+    category: "Reservations & Permits",
+    question: "How does ParkFlow prevent overbooking during peak hours?",
     answer:
-      "Permissions are enforced server-side on every API route and Server Component using requirePermission(module, action). Even if a user navigates directly to a restricted URL like /dashboard/admin, the server blocks access and redirects or returns HTTP 403.",
+      "Before confirming any reservation, the server counts all operational bays matching the vehicle's category at that location and rejects bookings if overlapping CONFIRMED, PENDING, or CHECKED_IN reservations equal or exceed capacity.",
+  },
+  {
+    id: "faq-9",
+    category: "Reservations & Permits",
+    question: "What happens to unused confirmed reservations after their window ends?",
+    answer:
+      "Elapsed CONFIRMED bookings whose endTime has passed are automatically transitioned to EXPIRED when reservations are loaded, freeing reserved bay capacity for walk-in arrivals.",
+  },
+  {
+    id: "faq-10",
+    category: "Slots & Maintenance",
+    question: "What happens when an equipment asset or parking slot is marked faulty?",
+    answer:
+      "Reporting an asset fault in Maintenance & Assets sets the asset to FAULTY and automatically moves any linked AVAILABLE slot into MAINTENANCE so no vehicle can be routed there. Reopening that slot requires Supervisor or Manager verification after repair completion.",
+  },
+  {
+    id: "faq-11",
+    category: "Security, RBAC & Multi-Area",
+    question: "How are role permissions and multi-area boundaries enforced?",
+    answer:
+      "All 14 RBAC roles are enforced server-side on every page and operation using requirePermission plus location/zone scope checks. For example, Area Super Admin Main cannot inspect or alter North Hub bookings, tariffs, complaints, or TQM defects—cross-area requests are denied with HTTP 403.",
+  },
+  {
+    id: "faq-12",
+    category: "Security, RBAC & Multi-Area",
+    question: "What happens when an Area Super Admin's scope assignment is removed?",
+    answer:
+      "Scope evaluation is fail-closed: an Area Super Admin with zero active location or zone assignments immediately loses visibility across all parking locations and receives zero operational records until a Global Super Admin assigns an active scope.",
+  },
+  {
+    id: "faq-13",
+    category: "TQM Quality & Customer",
+    question: "How should quality defects and CAPA items be logged and closed?",
+    answer:
+      "Auditors, Supervisors, and Managers record defects under TQM Quality & KPIs with location, optional asset, 5M Ishikawa root-cause category, severity, and a corrective action plan. Owners update progress to IN_PROGRESS and authorized reviewers verify effectiveness before marking the CAPA VERIFIED / CLOSED.",
+  },
+  {
+    id: "faq-14",
+    category: "TQM Quality & Customer",
+    question: "What can Customers / Drivers do from their portal account?",
+    answer:
+      "Signed-in Customers can view live bay capacity and location tariffs, register or update their vehicles, book advance capacity-checked reservations, inspect their billing receipts, and file support complaints.",
+  },
+];
+
+const ERROR_RECOVERY_GUIDE = [
+  {
+    code: "SLOT_CONFLICT (409)",
+    cause: "Two gate operators clicked allocate on the same bay simultaneously.",
+    action: "Re-submit with Auto-Allocate or choose another AVAILABLE bay on the Slot Map.",
+  },
+  {
+    code: "DUPLICATE_ACTIVE_SESSION (409)",
+    cause: "Vehicle plate already has an open entry session.",
+    action: "Lookup the plate in Exit Verification to verify stay status and close it before re-entry.",
+  },
+  {
+    code: "PAYMENT_PENDING_EXIT_BLOCKED (402)",
+    cause: "Exit requested before bill generation or payment collection.",
+    action: "Collect Cash/UPI/Card settlement in Billing, or request Supervisor Exceptional Exit Approval.",
+  },
+  {
+    code: "MAKER_CHECKER_VIOLATION (403)",
+    cause: "Staff member attempted to approve their own refund request.",
+    action: "Sign in as a second Finance Officer, Manager, or Admin to review and approve.",
+  },
+  {
+    code: "FORBIDDEN_SCOPE (403)",
+    cause: "Area Super Admin or scoped staff requested data outside assigned location/zone.",
+    action: "Switch to an authorized assigned location or contact Global Super Admin for scope assignment.",
   },
 ];
 
@@ -92,16 +181,25 @@ export function HelpClient() {
     <div className="space-y-6">
       <Alert variant="info">
         <BookOpen className="h-4 w-4" />
-        <AlertTitle>Q10 Quality Goal: Documentation & Operational Help</AlertTitle>
-        <AlertDescription>
-          Interactive guide for operators, cashiers, supervisors, maintenance staff, and auditors. Full offline reference is also available in <code>docs/USER_MANUAL.md</code>.
+        <AlertTitle>Q10 Quality Goal: Documentation &amp; Operational Help</AlertTitle>
+        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Operational SOP guide for all 14 roles. Offline manuals reside in{" "}
+            <code>docs/USER_MANUAL.md</code>, <code>docs/SOP_MANUAL.md</code>, and{" "}
+            <code>docs/TQM_QUALITY_PORTFOLIO.md</code>.
+          </span>
+          <div className="flex gap-3 text-xs font-medium">
+            <Link href="/dashboard/about" className="text-blue-700 underline">
+              About Q10 Project →
+            </Link>
+          </div>
         </AlertDescription>
       </Alert>
 
       {/* Quick Process Flow Card */}
       <Card>
         <CardHeader>
-          <CardTitle>Standard End-to-End Parking Lifecycle</CardTitle>
+          <CardTitle>Standard End-to-End Parking Lifecycle (SOP-01 to SOP-03)</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -132,7 +230,7 @@ export function HelpClient() {
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
               <HelpCircle className="h-4 w-4 text-blue-600" />
-              <span>Frequently Asked Questions</span>
+              <span>Frequently Asked Questions ({filteredFaqs.length})</span>
             </CardTitle>
             <div className="relative w-full sm:w-72">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
@@ -146,18 +244,16 @@ export function HelpClient() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {["ALL", "Entry & Exit", "Billing & Refunds", "Slots & Maintenance", "Security & RBAC"].map(
-              (cat) => (
-                <Button
-                  key={cat}
-                  size="sm"
-                  variant={category === cat ? "primary" : "outline"}
-                  onClick={() => setCategory(cat)}
-                >
-                  {cat}
-                </Button>
-              )
-            )}
+            {CATEGORIES.map((cat) => (
+              <Button
+                key={cat}
+                size="sm"
+                variant={category === cat ? "primary" : "outline"}
+                onClick={() => setCategory(cat)}
+              >
+                {cat}
+              </Button>
+            ))}
           </div>
         </CardHeader>
         <CardContent>
@@ -181,12 +277,44 @@ export function HelpClient() {
         </CardContent>
       </Card>
 
+      {/* Error Handling & Recovery Matrix */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-600" />
+            <span>Error Handling &amp; Exception Recovery Playbook</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5">Guard / Condition</th>
+                  <th className="px-4 py-2.5">Operational Cause</th>
+                  <th className="px-4 py-2.5">Standard Recovery Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {ERROR_RECOVERY_GUIDE.map((row) => (
+                  <tr key={row.code}>
+                    <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{row.code}</td>
+                    <td className="px-4 py-2.5">{row.cause}</td>
+                    <td className="px-4 py-2.5">{row.action}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Backup & Recovery Quick Reference */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <ShieldAlert className="h-4 w-4 text-amber-600" />
-            <span>Database Backup & Recovery Summary</span>
+            <span>Database Backup &amp; Recovery Summary</span>
           </CardTitle>
         </CardHeader>
         <CardContent className="text-xs text-slate-600 space-y-2">
