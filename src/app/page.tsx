@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { formatCurrency } from "@/lib/utils";
 import { CarFront, Clock, MapPin, ShieldCheck, ArrowRight } from "lucide-react";
 
+export const dynamic = "force-dynamic";
+
 export default async function HomePage() {
   const [locations, rates, slotStats] = await Promise.all([
     prisma.parkingLocation.findMany({
