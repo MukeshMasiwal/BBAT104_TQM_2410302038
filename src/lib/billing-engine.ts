@@ -38,11 +38,13 @@ function round2(n: number): number {
 }
 
 export function calculateParkingFee(input: FeeCalculationInput): FeeCalculationResult {
+  // Poka-Yoke guard: server timestamps must never produce negative parking durations.
   const diffMs = input.exitTime.getTime() - input.entryTime.getTime();
   if (diffMs < 0) {
     throw new Error("Invalid parking duration: exit time cannot precede entry time");
   }
 
+  // Minimum 1 minute billable duration for any valid session; ceiling rounding for hours.
   const durationMinutes = Math.max(1, Math.ceil(diffMs / 60000));
   const { graceMinutes, hourlyRate, dailyMaxRate, lostTicketFee, taxPercent } = input.ratePlan;
 
@@ -51,6 +53,7 @@ export function calculateParkingFee(input: FeeCalculationInput): FeeCalculationR
   let billableHours = 0;
 
   if (input.hasActivePermit) {
+    // Active monthly/annual/corporate permits waive standard hourly/daily charges.
     lines.push({
       description: `Permit-covered parking (${durationMinutes} mins)`,
       quantity: 1,
@@ -58,6 +61,7 @@ export function calculateParkingFee(input: FeeCalculationInput): FeeCalculationR
       amount: 0,
     });
   } else if (durationMinutes <= graceMinutes) {
+    // Grace period applies only to base parking; lost-ticket penalties still apply if triggered.
     lines.push({
       description: `Within ${graceMinutes}-minute grace period (${durationMinutes} mins)`,
       quantity: 1,

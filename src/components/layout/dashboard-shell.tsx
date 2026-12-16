@@ -17,6 +17,8 @@ import {
   MessageSquareWarning,
   ShieldCheck,
   Award,
+  HelpCircle,
+  Info,
   LogOut,
   Menu,
   X,
@@ -45,6 +47,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard/complaints", label: "Complaints & Support", icon: MessageSquareWarning, module: "M09_COMPLAINTS" },
   { href: "/dashboard/tqm", label: "TQM Quality & KPIs", icon: Award, module: "TQM_QUALITY" },
   { href: "/dashboard/admin", label: "Admin & Audit", icon: ShieldCheck, module: "M10_ADMIN" },
+  { href: "/dashboard/help", label: "Help & FAQ", icon: HelpCircle },
+  { href: "/dashboard/about", label: "About Project", icon: Info },
 ];
 
 interface DashboardShellProps {

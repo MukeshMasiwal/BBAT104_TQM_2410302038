@@ -1,14 +1,23 @@
 # ParkFlow TQM — Parking Management System
 
 **Course:** BBAT104 – Fundamentals of Total Quality Management  
-**Student:** Mukesh Chandra (Roll No: 241302038 | Section B | B.Tech CSE AI & ML)  
-**Stack:** Next.js 16 (App Router, TypeScript, Tailwind CSS) · Neon PostgreSQL · Prisma ORM · Vitest · Playwright
+**Student:** Mukesh Chandra | **Roll No:** `2410302038` | **Section:** B | **Course:** B.Tech CSE (AI & ML)  
+**Assigned TQM Quality Goal:** **Q10 – Improve Documentation**  
+**Stack:** Next.js 16 (App Router, TypeScript, Tailwind CSS, shadcn/ui) · Neon PostgreSQL · Prisma ORM · Vitest · Playwright
+
+---
+
+## Quick Navigation
+- [Complete User Manual](docs/USER_MANUAL.md)
+- [Phase-2 Quality & Security Audit Report](docs/QUALITY_AUDIT_REPORT.md)
+- In-App Documentation: `/dashboard/help` (Help & FAQ) · `/dashboard/about` (About & Student Details)
 
 ---
 
 ## 1. Architecture & Modules Implemented
 
-All 10 SRS modules plus TQM Quality Management are implemented with server-side RBAC, Zod validation, and transactional Neon PostgreSQL persistence:
+<details open>
+<summary><strong>Click to expand/collapse: All 10 SRS Modules + TQM Quality</strong></summary>
 
 | Module | Description | Route / API |
 | :--- | :--- | :--- |
@@ -23,10 +32,16 @@ All 10 SRS modules plus TQM Quality Management are implemented with server-side 
 | **M09** | Complaints, Incidents & Support (case lifecycle & activity updates) | `/dashboard/complaints`, `/api/complaints` |
 | **M10** | System Administration & Audit Logs (user lifecycle, device keys, tamper-resistant audit log) | `/dashboard/admin`, `/api/admin`, `/api/devices/event` |
 | **TQM** | Defect Register, CAPA & Live KPIs (HOQ H1–H12 traceability) | `/dashboard/tqm`, `/api/tqm` |
+| **Q10** | Interactive Help/FAQ, User Manual & About Project | `/dashboard/help`, `/dashboard/about`, `docs/USER_MANUAL.md` |
+
+</details>
 
 ---
 
 ## 2. Database ER Diagram (Core Entities)
+
+<details>
+<summary><strong>Click to view Mermaid ER Diagram</strong></summary>
 
 ```mermaid
 erDiagram
@@ -52,9 +67,14 @@ erDiagram
     Defect ||--o{ CorrectiveAction : tracked_by
 ```
 
+</details>
+
 ---
 
 ## 3. Local Setup Instructions
+
+<details>
+<summary><strong>Click to view Local Setup & Commands</strong></summary>
 
 1. **Install dependencies:**
    ```bash
@@ -72,9 +92,14 @@ erDiagram
    npm run dev
    ```
 
+</details>
+
 ---
 
 ## 4. Demo Accounts (Development & Academic Evaluation Only)
+
+<details>
+<summary><strong>Click to view all 13 Role Demo Credentials</strong></summary>
 
 > **Security Note:** These accounts are for local/academic demonstration only. Change or disable them before any live production deployment.
 
@@ -94,9 +119,14 @@ erDiagram
 | Auditor / Quality | `auditor@parkflow.local` | `Staff@123` |
 | Customer / Driver | `customer@parkflow.local` | `Customer@123` |
 
+</details>
+
 ---
 
 ## 5. Deployment to Vercel + Neon
+
+<details>
+<summary><strong>Click to view Vercel + Neon Deployment Steps</strong></summary>
 
 1. Push this repository to GitHub.
 2. Import the repository in **Vercel**.
@@ -107,10 +137,13 @@ erDiagram
    - `NEXT_PUBLIC_APP_URL` (your Vercel deployment URL)
 4. Vercel runs `npm run build` automatically. Ensure `npx prisma migrate deploy` has been run against your production Neon branch.
 
+</details>
+
 ---
 
-## 6. Testing
+## 6. Testing & Quality Verification
 
 - **Unit Tests (Vitest):** `npm test`
-- **End-to-End Tests (Playwright):** `npm run test:e2e`
+- **Integration & Security Audit:** `npx tsx tests/integration/audit.ts`
+- **End-to-End & Responsive UI Tests (Playwright):** `npm run test:e2e`
 - **Lint & Typecheck:** `npm run lint && npx tsc --noEmit`

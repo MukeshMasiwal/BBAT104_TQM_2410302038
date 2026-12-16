@@ -79,6 +79,9 @@ export async function processVehicleEntry(input: EntryInput) {
     );
   }
 
+  // Check for existing active session
+  // Note: We also enforce this at the PostgreSQL level via the unique `activeVehicleId`
+  // column on ParkingSession (set to vehicleId while active, null once closed).
   const now = new Date();
   const [existingActive, activePermit, activeReservation] = await Promise.all([
     prisma.parkingSession.findFirst({
@@ -140,6 +143,8 @@ export async function processVehicleEntry(input: EntryInput) {
           400
         );
       }
+      // Atomic compare-and-swap (CAS) slot claim: only succeeds if slot is still AVAILABLE/RESERVED.
+      // Prevents double allocation when two entry operators request the same slot concurrently.
       const allowedStatuses: SlotStatus[] = activeReservation
         ? ["AVAILABLE", "RESERVED"]
         : ["AVAILABLE"];
@@ -206,6 +211,7 @@ export async function processVehicleEntry(input: EntryInput) {
       );
     }
 
+    // Sign QR payload with HMAC-SHA256 so forged or tampered tickets can be detected.
     const sessionCode = generateCode("SES");
     const ticketCode = generateCode("TKT");
     const qrPayload = JSON.stringify({
@@ -355,6 +361,9 @@ export async function lookupSessionForExit(query: string) {
     orderBy: { effectiveFrom: "desc" },
   });
 
+  // Check for existing active session
+  // Note: We also enforce this at the PostgreSQL level via the unique `activeVehicleId`
+  // column on ParkingSession (set to vehicleId while active, null once closed).
   const now = new Date();
   const feePreview = calculateParkingFee({
     entryTime: session.entryTime,
