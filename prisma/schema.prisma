@@ -1,0 +1,1117 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum RoleCode {
+  SUPER_ADMIN
+  ADMIN
+  PARKING_MANAGER
+  PARKING_SUPERVISOR
+  ENTRY_OPERATOR
+  EXIT_OPERATOR
+  CASHIER
+  PARKING_ATTENDANT
+  RESERVATION_OFFICER
+  MAINTENANCE_STAFF
+  FINANCE_OFFICER
+  AUDITOR
+  CUSTOMER
+}
+
+enum SlotStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+  BLOCKED
+  MAINTENANCE
+  EMERGENCY_LOCKED
+}
+
+enum SessionStatus {
+  ACTIVE
+  PAYMENT_PENDING
+  PAID
+  CLOSED
+  EXCEPTION_CLOSED
+  CANCELLED
+}
+
+enum TicketStatus {
+  ACTIVE
+  USED
+  LOST
+  VOIDED
+}
+
+enum GateType {
+  ENTRY
+  EXIT
+  BIDIRECTIONAL
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  EXPIRED
+  NO_SHOW
+}
+
+enum PermitStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  SUSPENDED
+}
+
+enum BillStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  WAIVED
+  REFUNDED
+  VOIDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum RefundStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PROCESSED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ApprovalType {
+  REFUND
+  TARIFF_CHANGE
+  FINANCIAL_ADJUSTMENT
+  EXCEPTIONAL_EXIT
+  LOST_TICKET_WAIVER
+  SLOT_REOPEN
+}
+
+enum AssetStatus {
+  OPERATIONAL
+  FAULTY
+  UNDER_MAINTENANCE
+  DECOMMISSIONED
+}
+
+enum WorkOrderStatus {
+  OPEN
+  IN_PROGRESS
+  VERIFICATION_PENDING
+  COMPLETED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum CaseStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  ESCALATED
+  RESOLVED
+  CLOSED
+}
+
+enum DefectSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+// ============================================================================
+// M10 & M06: AUTHENTICATION, RBAC, USERS & STAFF
+// ============================================================================
+
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  phone        String?
+  passwordHash String
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  userRoles         UserRole[]
+  loginSessions     LoginSession[]
+  staffProfile      Staff?
+  customerProfile   Customer?
+  auditLogs         AuditLog[]
+  notifications     Notification[]
+  requestedApprovals Approval[] @relation("ApprovalRequester")
+  reviewedApprovals  Approval[] @relation("ApprovalReviewer")
+  entrySessions     ParkingSession[] @relation("EntryOperator")
+  exitSessions      ParkingSession[] @relation("ExitOperator")
+  collectedPayments Payment[]        @relation("PaymentCashier")
+  assignedComplaints Complaint[]     @relation("ComplaintAssignee")
+  reportedDefects   Defect[]         @relation("DefectReporter")
+
+  @@index([email])
+  @@index([isActive])
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  code        RoleCode @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  module      String
+  action      String
+  description String?
+
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserRole {
+  id         String   @id @default(uuid())
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model LoginSession {
+  id        String   @id @default(uuid())
+  userId    String
+  tokenHash String   @unique
+  ipAddress String?
+  userAgent String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Staff {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  employeeCode String   @unique
+  department   String
+  designation  String
+  joinedAt     DateTime @default(now())
+  isActive     Boolean  @default(true)
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shiftAssignments ShiftAssignment[]
+  trainingRecords  TrainingRecord[]
+}
+
+model Shift {
+  id        String   @id @default(uuid())
+  name      String
+  startTime String
+  endTime   String
+  isActive  Boolean  @default(true)
+
+  assignments ShiftAssignment[]
+}
+
+model ShiftAssignment {
+  id           String    @id @default(uuid())
+  staffId      String
+  shiftId      String
+  shiftDate    DateTime
+  locationId   String?
+  status       String    @default("SCHEDULED")
+  handoverNote String?
+  openingCash  Decimal   @default(0) @db.Decimal(10, 2)
+  closingCash  Decimal?  @db.Decimal(10, 2)
+  expectedCash Decimal?  @db.Decimal(10, 2)
+  variance     Decimal?  @db.Decimal(10, 2)
+  closedAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  staff    Staff            @relation(fields: [staffId], references: [id])
+  shift    Shift            @relation(fields: [shiftId], references: [id])
+  location ParkingLocation? @relation(fields: [locationId], references: [id])
+
+  @@unique([staffId, shiftId, shiftDate])
+  @@index([shiftDate])
+}
+
+model TrainingRecord {
+  id             String   @id @default(uuid())
+  staffId        String
+  topic          String
+  acknowledgedAt DateTime @default(now())
+  validUntil     DateTime?
+  notes          String?
+
+  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+}
+
+model Approval {
+  id          String         @id @default(uuid())
+  type        ApprovalType
+  entityType  String
+  entityId    String
+  reason      String
+  payload     Json?
+  status      ApprovalStatus @default(PENDING)
+  requestedBy String
+  reviewedBy  String?
+  reviewNote  String?
+  createdAt   DateTime       @default(now())
+  reviewedAt  DateTime?
+
+  requester User  @relation("ApprovalRequester", fields: [requestedBy], references: [id])
+  reviewer  User? @relation("ApprovalReviewer", fields: [reviewedBy], references: [id])
+
+  @@index([status, type])
+  @@index([entityType, entityId])
+}
+
+// ============================================================================
+// M01: CUSTOMER & VEHICLE MANAGEMENT
+// ============================================================================
+
+model Customer {
+  id        String   @id @default(uuid())
+  userId    String?  @unique
+  fullName  String
+  phone     String
+  email     String?
+  address   String?
+  isGuest   Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user         User?         @relation(fields: [userId], references: [id])
+  vehicles     Vehicle[]
+  reservations Reservation[]
+  permits      Permit[]
+  complaints   Complaint[]
+
+  @@index([phone])
+  @@index([fullName])
+}
+
+model VehicleCategory {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  isActive    Boolean  @default(true)
+
+  vehicles       Vehicle[]
+  slotCategories SlotCategory[]
+  ratePlans      RatePlan[]
+}
+
+model Vehicle {
+  id                 String   @id @default(uuid())
+  registrationNumber String   @unique
+  categoryId         String
+  customerId         String?
+  make               String?
+  model              String?
+  color              String?
+  isBlacklisted      Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  category     VehicleCategory  @relation(fields: [categoryId], references: [id])
+  customer     Customer?        @relation(fields: [customerId], references: [id])
+  sessions     ParkingSession[] @relation("SessionVehicle")
+  activeSession ParkingSession? @relation("ActiveSessionVehicle")
+  reservations Reservation[]
+  permits      Permit[]
+
+  @@index([registrationNumber])
+  @@index([customerId])
+}
+
+// ============================================================================
+// M02: PARKING FACILITY & SLOT MANAGEMENT
+// ============================================================================
+
+model ParkingLocation {
+  id             String   @id @default(uuid())
+  code           String   @unique
+  name           String
+  address        String
+  operatingHours String   @default("24/7")
+  totalCapacity  Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  floors           ParkingFloor[]
+  gates            Gate[]
+  ratePlans        RatePlan[]
+  reservations     Reservation[]
+  permits          Permit[]
+  assets           Asset[]
+  shiftAssignments ShiftAssignment[]
+}
+
+model ParkingFloor {
+  id         String @id @default(uuid())
+  locationId String
+  floorCode  String
+  name       String
+  sortOrder  Int    @default(0)
+
+  location ParkingLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  zones    ParkingZone[]
+
+  @@unique([locationId, floorCode])
+}
+
+model ParkingZone {
+  id          String  @id @default(uuid())
+  floorId     String
+  code        String
+  name        String
+  isEmergency Boolean @default(false)
+  isActive    Boolean @default(true)
+
+  floor ParkingFloor  @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  slots ParkingSlot[]
+
+  @@unique([floorId, code])
+}
+
+model SlotCategory {
+  id                String  @id @default(uuid())
+  code              String  @unique
+  name              String
+  vehicleCategoryId String
+  isAccessible      Boolean @default(false)
+  isEv              Boolean @default(false)
+
+  vehicleCategory VehicleCategory @relation(fields: [vehicleCategoryId], references: [id])
+  slots           ParkingSlot[]
+}
+
+model ParkingSlot {
+  id             String     @id @default(uuid())
+  zoneId         String
+  slotCategoryId String
+  slotNumber     String
+  status         SlotStatus @default(AVAILABLE)
+  isActive       Boolean    @default(true)
+  notes          String?
+  updatedAt      DateTime   @updatedAt
+
+  zone          ParkingZone         @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+  slotCategory  SlotCategory        @relation(fields: [slotCategoryId], references: [id])
+  statusHistory SlotStatusHistory[]
+  sessions      ParkingSession[]    @relation("SessionSlot")
+  activeSession ParkingSession?     @relation("ActiveSessionSlot")
+  reservations  Reservation[]
+  assets        Asset[]
+
+  @@unique([zoneId, slotNumber])
+  @@index([status])
+  @@index([slotCategoryId, status])
+}
+
+model SlotStatusHistory {
+  id         String     @id @default(uuid())
+  slotId     String
+  fromStatus SlotStatus?
+  toStatus   SlotStatus
+  reason     String?
+  changedBy  String?
+  changedAt  DateTime   @default(now())
+
+  slot ParkingSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+
+  @@index([slotId, changedAt])
+}
+
+// ============================================================================
+// M03: ENTRY, EXIT & TICKET MANAGEMENT
+// ============================================================================
+
+model Gate {
+  id         String   @id @default(uuid())
+  locationId String
+  code       String   @unique
+  name       String
+  type       GateType
+  isActive   Boolean  @default(true)
+
+  location      ParkingLocation @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  gateEvents    GateEvent[]
+  entrySessions ParkingSession[] @relation("EntryGate")
+  exitSessions  ParkingSession[] @relation("ExitGate")
+  devices       Device[]
+}
+
+model ParkingSession {
+  id              String        @id @default(uuid())
+  sessionCode     String        @unique
+  vehicleId       String
+  activeVehicleId String?       @unique // Non-null only while ACTIVE/PAYMENT_PENDING/PAID (Poka-Yoke!)
+  slotId          String
+  activeSlotId    String?       @unique // Non-null only while occupying slot (Poka-Yoke!)
+  entryGateId     String?
+  exitGateId      String?
+  entryOperatorId String?
+  exitOperatorId  String?
+  reservationId   String?
+  permitId        String?
+  status          SessionStatus @default(ACTIVE)
+  entryTime       DateTime      @default(now())
+  exitTime        DateTime?
+  durationMinutes Int?
+  isException     Boolean       @default(false)
+  exceptionReason String?
+  isSampleData    Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  vehicle       Vehicle      @relation("SessionVehicle", fields: [vehicleId], references: [id])
+  activeVehicle Vehicle?     @relation("ActiveSessionVehicle", fields: [activeVehicleId], references: [id])
+  slot          ParkingSlot  @relation("SessionSlot", fields: [slotId], references: [id])
+  activeSlot    ParkingSlot? @relation("ActiveSessionSlot", fields: [activeSlotId], references: [id])
+  entryGate     Gate?        @relation("EntryGate", fields: [entryGateId], references: [id])
+  exitGate      Gate?        @relation("ExitGate", fields: [exitGateId], references: [id])
+  entryOperator User?        @relation("EntryOperator", fields: [entryOperatorId], references: [id])
+  exitOperator  User?        @relation("ExitOperator", fields: [exitOperatorId], references: [id])
+  reservation   Reservation? @relation(fields: [reservationId], references: [id])
+  permit        Permit?      @relation(fields: [permitId], references: [id])
+
+  ticket         Ticket?
+  bill           Bill?
+  gateEvents     GateEvent[]
+  lostTicketCase LostTicketCase?
+
+  @@index([status])
+  @@index([entryTime])
+  @@index([vehicleId, status])
+}
+
+model Ticket {
+  id         String       @id @default(uuid())
+  sessionId  String       @unique
+  ticketCode String       @unique
+  qrPayload  String       @unique
+  status     TicketStatus @default(ACTIVE)
+  issuedAt   DateTime     @default(now())
+  usedAt     DateTime?
+  printCount Int          @default(1)
+
+  session ParkingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([ticketCode])
+}
+
+model LostTicketCase {
+  id           String    @id @default(uuid())
+  sessionId    String    @unique
+  reportedBy   String
+  verifiedBy   String?
+  penaltyFee   Decimal   @db.Decimal(10, 2)
+  notes        String
+  approvalId   String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  session ParkingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+}
+
+model GateEvent {
+  id        String   @id @default(uuid())
+  gateId    String
+  sessionId String?
+  eventType String
+  actorId   String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  gate    Gate            @relation(fields: [gateId], references: [id])
+  session ParkingSession? @relation(fields: [sessionId], references: [id])
+
+  @@index([gateId, createdAt])
+}
+
+model OfflineEvent {
+  id             String    @id @default(uuid())
+  localEventCode String    @unique
+  eventType      String
+  payload        Json
+  operatorId     String
+  reason         String
+  syncedAt       DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+// ============================================================================
+// M04: RESERVATION & PERMIT MANAGEMENT
+// ============================================================================
+
+model Reservation {
+  id              String            @id @default(uuid())
+  reservationCode String            @unique
+  customerId      String
+  vehicleId       String
+  locationId      String
+  slotId          String?
+  startTime       DateTime
+  endTime         DateTime
+  status          ReservationStatus @default(CONFIRMED)
+  notes           String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  customer Customer         @relation(fields: [customerId], references: [id])
+  vehicle  Vehicle          @relation(fields: [vehicleId], references: [id])
+  location ParkingLocation  @relation(fields: [locationId], references: [id])
+  slot     ParkingSlot?     @relation(fields: [slotId], references: [id])
+  sessions ParkingSession[]
+
+  @@index([status, startTime, endTime])
+  @@index([vehicleId])
+}
+
+model PermitType {
+  id           String  @id @default(uuid())
+  code         String  @unique
+  name         String
+  durationDays Int
+  price        Decimal @db.Decimal(10, 2)
+  description  String?
+
+  permits Permit[]
+}
+
+model Permit {
+  id           String       @id @default(uuid())
+  permitNumber String       @unique
+  permitTypeId String
+  customerId   String
+  vehicleId    String
+  locationId   String
+  validFrom    DateTime
+  validTo      DateTime
+  status       PermitStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  permitType PermitType       @relation(fields: [permitTypeId], references: [id])
+  customer   Customer         @relation(fields: [customerId], references: [id])
+  vehicle    Vehicle          @relation(fields: [vehicleId], references: [id])
+  location   ParkingLocation  @relation(fields: [locationId], references: [id])
+  sessions   ParkingSession[]
+
+  @@index([status, validTo])
+  @@index([vehicleId])
+}
+
+// ============================================================================
+// M05: FEE CALCULATION, BILLING & PAYMENT
+// ============================================================================
+
+model RatePlan {
+  id                String   @id @default(uuid())
+  locationId        String
+  vehicleCategoryId String
+  name              String
+  graceMinutes      Int      @default(15)
+  hourlyRate        Decimal  @db.Decimal(10, 2)
+  dailyMaxRate      Decimal  @db.Decimal(10, 2)
+  lostTicketFee     Decimal  @default(500) @db.Decimal(10, 2)
+  taxPercent        Decimal  @default(0) @db.Decimal(5, 2)
+  effectiveFrom     DateTime @default(now())
+  isActive          Boolean  @default(true)
+
+  location        ParkingLocation @relation(fields: [locationId], references: [id])
+  vehicleCategory VehicleCategory @relation(fields: [vehicleCategoryId], references: [id])
+  slabs           RateSlab[]
+  bills           Bill[]
+
+  @@index([locationId, vehicleCategoryId, isActive])
+}
+
+model RateSlab {
+  id         String  @id @default(uuid())
+  ratePlanId String
+  fromMinute Int
+  toMinute   Int
+  flatFee    Decimal @db.Decimal(10, 2)
+
+  ratePlan RatePlan @relation(fields: [ratePlanId], references: [id], onDelete: Cascade)
+}
+
+model Bill {
+  id             String     @id @default(uuid())
+  billNumber     String     @unique
+  sessionId      String     @unique
+  ratePlanId     String?
+  subtotal       Decimal    @db.Decimal(10, 2)
+  discountAmount Decimal    @default(0) @db.Decimal(10, 2)
+  taxAmount      Decimal    @default(0) @db.Decimal(10, 2)
+  penaltyAmount  Decimal    @default(0) @db.Decimal(10, 2)
+  totalAmount    Decimal    @db.Decimal(10, 2)
+  paidAmount     Decimal    @default(0) @db.Decimal(10, 2)
+  status         BillStatus @default(ISSUED)
+  isSampleData   Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  session     ParkingSession        @relation(fields: [sessionId], references: [id])
+  ratePlan    RatePlan?             @relation(fields: [ratePlanId], references: [id])
+  lines       BillLine[]
+  payments    Payment[]
+  adjustments FinancialAdjustment[]
+
+  @@index([status, createdAt])
+}
+
+model BillLine {
+  id          String  @id @default(uuid())
+  billId      String
+  description String
+  quantity    Decimal @default(1) @db.Decimal(10, 2)
+  unitPrice   Decimal @db.Decimal(10, 2)
+  amount      Decimal @db.Decimal(10, 2)
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+}
+
+model PaymentMethod {
+  id       String  @id @default(uuid())
+  code     String  @unique
+  name     String
+  isDigital Boolean @default(false)
+  isActive Boolean @default(true)
+
+  payments Payment[]
+}
+
+model Payment {
+  id              String        @id @default(uuid())
+  paymentRef      String        @unique
+  idempotencyKey  String        @unique
+  billId          String
+  paymentMethodId String
+  cashierId       String?
+  amount          Decimal       @db.Decimal(10, 2)
+  status          PaymentStatus @default(PENDING)
+  providerName    String        @default("INTERNAL")
+  providerTxnRef  String?
+  isTestMode      Boolean       @default(true)
+  paidAt          DateTime?
+  createdAt       DateTime      @default(now())
+
+  bill          Bill             @relation(fields: [billId], references: [id])
+  paymentMethod PaymentMethod    @relation(fields: [paymentMethodId], references: [id])
+  cashier       User?            @relation("PaymentCashier", fields: [cashierId], references: [id])
+  attempts      PaymentAttempt[]
+  receipt       Receipt?
+  refunds       Refund[]
+
+  @@index([billId, status])
+  @@index([createdAt])
+}
+
+model PaymentAttempt {
+  id        String        @id @default(uuid())
+  paymentId String
+  status    PaymentStatus
+  response  Json?
+  createdAt DateTime      @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+}
+
+model Receipt {
+  id            String   @id @default(uuid())
+  receiptNumber String   @unique
+  paymentId     String   @unique
+  issuedAt      DateTime @default(now())
+  summary       Json
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+}
+
+model Refund {
+  id           String       @id @default(uuid())
+  refundRef    String       @unique
+  paymentId    String
+  amount       Decimal      @db.Decimal(10, 2)
+  reason       String
+  status       RefundStatus @default(REQUESTED)
+  approvalId   String?
+  requestedBy  String
+  processedAt  DateTime?
+  createdAt    DateTime     @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([status])
+}
+
+model FinancialAdjustment {
+  id          String   @id @default(uuid())
+  billId      String
+  amount      Decimal  @db.Decimal(10, 2)
+  reason      String
+  initiatorId String
+  approverId  String?
+  createdAt   DateTime @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id])
+}
+
+model Settlement {
+  id             String   @id @default(uuid())
+  settlementDate DateTime
+  providerName   String
+  expectedAmount Decimal  @db.Decimal(10, 2)
+  settledAmount  Decimal  @db.Decimal(10, 2)
+  variance       Decimal  @db.Decimal(10, 2)
+  reconciledBy   String?
+  createdAt      DateTime @default(now())
+}
+
+// ============================================================================
+// M07: MAINTENANCE & ASSET MANAGEMENT
+// ============================================================================
+
+model Vendor {
+  id        String   @id @default(uuid())
+  name      String
+  contact   String
+  email     String?
+  category  String
+  createdAt DateTime @default(now())
+
+  assets Asset[]
+}
+
+model Asset {
+  id             String      @id @default(uuid())
+  assetCode      String      @unique
+  name           String
+  type           String
+  locationId     String
+  slotId         String?
+  vendorId       String?
+  status         AssetStatus @default(OPERATIONAL)
+  warrantyExpiry DateTime?
+  lastServiceAt  DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  location            ParkingLocation      @relation(fields: [locationId], references: [id])
+  slot                ParkingSlot?         @relation(fields: [slotId], references: [id])
+  vendor              Vendor?              @relation(fields: [vendorId], references: [id])
+  maintenanceRequests MaintenanceRequest[]
+
+  @@index([status, type])
+}
+
+model MaintenanceRequest {
+  id          String          @id @default(uuid())
+  requestCode String          @unique
+  assetId     String
+  reportedBy  String
+  priority    Priority        @default(MEDIUM)
+  description String
+  status      WorkOrderStatus @default(OPEN)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  asset      Asset       @relation(fields: [assetId], references: [id])
+  workOrders WorkOrder[]
+}
+
+model WorkOrder {
+  id            String          @id @default(uuid())
+  workOrderCode String          @unique
+  requestId     String
+  assignedTo    String?
+  status        WorkOrderStatus @default(OPEN)
+  repairNotes   String?
+  verifiedBy    String?
+  verifiedAt    DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime        @default(now())
+
+  request MaintenanceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+}
+
+model CleaningTask {
+  id          String   @id @default(uuid())
+  area        String
+  assignedTo  String?
+  scheduledAt DateTime
+  completedAt DateTime?
+  status      String   @default("SCHEDULED")
+  notes       String?
+}
+
+model Inspection {
+  id          String   @id @default(uuid())
+  area        String
+  inspectorId String
+  passed      Boolean
+  findings    String?
+  inspectedAt DateTime @default(now())
+}
+
+// ============================================================================
+// M09: COMPLAINTS, INCIDENTS & SUPPORT
+// ============================================================================
+
+model Complaint {
+  id          String     @id @default(uuid())
+  caseNumber  String     @unique
+  customerId  String?
+  category    String
+  priority    Priority   @default(MEDIUM)
+  status      CaseStatus @default(OPEN)
+  subject     String
+  description String
+  assignedTo  String?
+  resolution  String?
+  resolvedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  customer Customer?         @relation(fields: [customerId], references: [id])
+  assignee User?             @relation("ComplaintAssignee", fields: [assignedTo], references: [id])
+  updates  ComplaintUpdate[]
+
+  @@index([status, priority])
+}
+
+model ComplaintUpdate {
+  id          String   @id @default(uuid())
+  complaintId String
+  actorId     String?
+  note        String
+  createdAt   DateTime @default(now())
+
+  complaint Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+}
+
+model Incident {
+  id          String     @id @default(uuid())
+  incidentNo  String     @unique
+  type        String
+  severity    Priority   @default(MEDIUM)
+  status      CaseStatus @default(OPEN)
+  location    String
+  description String
+  reportedBy  String
+  resolvedAt  DateTime?
+  createdAt   DateTime   @default(now())
+}
+
+model SupportTicket {
+  id          String     @id @default(uuid())
+  ticketNo    String     @unique
+  subject     String
+  description String
+  priority    Priority   @default(MEDIUM)
+  status      CaseStatus @default(OPEN)
+  createdBy   String
+  assignedTo  String?
+  slaDueAt    DateTime?
+  resolvedAt  DateTime?
+  createdAt   DateTime   @default(now())
+}
+
+model TowRequest {
+  id          String   @id @default(uuid())
+  vehicleReg  String
+  slotNumber  String
+  reason      String
+  requestedBy String
+  towProvider String?
+  status      String   @default("REQUESTED")
+  createdAt   DateTime @default(now())
+}
+
+// ============================================================================
+// TQM QUALITY, AUDIT, KPIS, DEVICES & SYSTEM CONFIG
+// ============================================================================
+
+model Defect {
+  id            String         @id @default(uuid())
+  defectCode    String         @unique
+  title         String
+  module        String
+  rootCauseCat  String
+  severity      DefectSeverity @default(MEDIUM)
+  description   String
+  reportedById  String
+  status        String         @default("OPEN")
+  isSampleData  Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+
+  reporter          User               @relation("DefectReporter", fields: [reportedById], references: [id])
+  correctiveActions CorrectiveAction[]
+}
+
+model CorrectiveAction {
+  id          String    @id @default(uuid())
+  defectId    String
+  actionPlan  String
+  ownerName   String
+  targetDate  DateTime
+  status      String    @default("PLANNED")
+  verifiedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  defect Defect @relation(fields: [defectId], references: [id], onDelete: Cascade)
+}
+
+model KPIRecord {
+  id           String   @id @default(uuid())
+  kpiCode      String
+  name         String
+  value        Decimal  @db.Decimal(12, 4)
+  unit         String
+  targetValue  Decimal? @db.Decimal(12, 4)
+  periodLabel  String
+  isSampleData Boolean  @default(false)
+  recordedAt   DateTime @default(now())
+
+  @@index([kpiCode, recordedAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  module     String
+  entityType String
+  entityId   String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([module, createdAt])
+  @@index([actorId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  isRead    Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+model SystemConfig {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}
+
+model BackupLog {
+  id        String   @id @default(uuid())
+  backupRef String   @unique
+  status    String
+  notes     String?
+  createdBy String?
+  createdAt DateTime @default(now())
+}
+
+model Device {
+  id          String   @id @default(uuid())
+  deviceCode  String   @unique
+  name        String
+  type        String
+  gateId      String?
+  apiKeyHash  String
+  isActive    Boolean  @default(true)
+  lastSeenAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  gate   Gate?         @relation(fields: [gateId], references: [id])
+  events DeviceEvent[]
+}
+
+model DeviceEvent {
+  id        String   @id @default(uuid())
+  deviceId  String
+  eventType String
+  payload   Json
+  decision  String?
+  createdAt DateTime @default(now())
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, createdAt])
+}
