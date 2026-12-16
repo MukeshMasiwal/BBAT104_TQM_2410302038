@@ -2,14 +2,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { DefectSeverity } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth";
+import { AuthorizationError, requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const createDefectSchema = z.object({
   title: z.string().min(3),
   module: z.string().min(2),
+  locationId: z.string().uuid().optional().nullable(),
+  assetId: z.string().uuid().optional().nullable(),
   rootCauseCat: z.string().min(2),
   severity: z.nativeEnum(DefectSeverity),
   description: z.string().min(5),
@@ -18,9 +21,25 @@ const createDefectSchema = z.object({
   targetDate: z.string().optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    await requirePermission("TQM_QUALITY", "view");
+    const user = await requirePermission("TQM_QUALITY", "view");
+    const scope = await getUserScopeContext(user);
+    const { searchParams } = new URL(request.url);
+    const requestedLocationId = searchParams.get("locationId");
+
+    if (requestedLocationId) {
+      assertLocationAccess(scope, requestedLocationId);
+    }
+
+    const locIds = requestedLocationId ? [requestedLocationId] : scope.locationIds;
+    const locWhere = locIds ? { locationId: { in: locIds } } : {};
+    const slotWhere = locIds
+      ? { isActive: true, zone: { floor: { locationId: { in: locIds } } } }
+      : { isActive: true };
+    const sessionWhere = locIds
+      ? { slot: { zone: { floor: { locationId: { in: locIds } } } } }
+      : {};
 
     const [
       defects,
@@ -33,24 +52,39 @@ export async function GET() {
       exceptionSessions,
       auditCount,
       totalSessions,
+      locations,
+      assets,
     ] = await Promise.all([
       prisma.defect.findMany({
+        where: locWhere,
         include: {
+          location: { select: { id: true, code: true, name: true } },
+          asset: { select: { id: true, assetCode: true, name: true } },
           reporter: { select: { name: true, email: true } },
           correctiveActions: true,
         },
         orderBy: { createdAt: "desc" },
         take: 50,
       }),
-      prisma.parkingSlot.count({ where: { isActive: true } }),
-      prisma.parkingSlot.count({ where: { status: "OCCUPIED" } }),
-      prisma.reservation.count(),
-      prisma.reservation.count({ where: { status: { in: ["CHECKED_IN", "COMPLETED"] } } }),
-      prisma.complaint.count(),
-      prisma.complaint.count({ where: { status: { in: ["RESOLVED", "CLOSED"] } } }),
-      prisma.parkingSession.count({ where: { isException: true } }),
-      prisma.auditLog.count(),
-      prisma.parkingSession.count(),
+      prisma.parkingSlot.count({ where: slotWhere }),
+      prisma.parkingSlot.count({ where: { ...slotWhere, status: "OCCUPIED" } }),
+      prisma.reservation.count({ where: locWhere }),
+      prisma.reservation.count({ where: { ...locWhere, status: { in: ["CHECKED_IN", "COMPLETED"] } } }),
+      prisma.complaint.count({ where: locWhere }),
+      prisma.complaint.count({ where: { ...locWhere, status: { in: ["RESOLVED", "CLOSED"] } } }),
+      prisma.parkingSession.count({ where: { ...sessionWhere, isException: true } }),
+      prisma.auditLog.count({ where: locWhere }),
+      prisma.parkingSession.count({ where: sessionWhere }),
+      prisma.parkingLocation.findMany({
+        where: scope.locationIds ? { id: { in: scope.locationIds }, isActive: true } : { isActive: true },
+        select: { id: true, code: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.asset.findMany({
+        where: scope.locationIds ? { locationId: { in: scope.locationIds } } : {},
+        select: { id: true, assetCode: true, name: true, locationId: true },
+        orderBy: { assetCode: "asc" },
+      }),
     ]);
 
     const slotUtilization = totalSlots > 0 ? Math.round((occupiedSlots / totalSlots) * 1000) / 10 : 0;
@@ -68,7 +102,7 @@ export async function GET() {
       { code: "KPI-06", name: "Audit Trail Records", value: `${auditCount}`, target: "100% coverage", source: "Live DB" },
     ];
 
-    return NextResponse.json({ defects, kpis });
+    return NextResponse.json({ defects, kpis, locations, assets });
   } catch (err) {
     return handleApiError(err);
   }
@@ -77,14 +111,40 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("TQM_QUALITY", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = createDefectSchema.parse(body);
+
+    let resolvedLocationId = data.locationId ?? null;
+    if (data.assetId) {
+      const asset = await prisma.asset.findUnique({ where: { id: data.assetId } });
+      if (!asset) {
+        return NextResponse.json({ error: "Referenced asset not found" }, { status: 404 });
+      }
+      assertLocationAccess(scope, asset.locationId);
+      if (resolvedLocationId && resolvedLocationId !== asset.locationId) {
+        return NextResponse.json(
+          { error: "Asset belongs to a different parking location" },
+          { status: 400 }
+        );
+      }
+      resolvedLocationId = asset.locationId;
+    }
+
+    const finalLocationId = resolvedLocationId ?? scope.locationIds?.[0] ?? null;
+    if (finalLocationId) {
+      assertLocationAccess(scope, finalLocationId);
+    } else if (scope.locationIds !== null) {
+      throw new AuthorizationError("Forbidden: no assigned location scope for defect recording", 403);
+    }
 
     const defect = await prisma.defect.create({
       data: {
         defectCode: generateCode("DEF"),
         title: data.title,
         module: data.module,
+        locationId: finalLocationId,
+        assetId: data.assetId || null,
         rootCauseCat: data.rootCauseCat,
         severity: data.severity,
         description: data.description,
@@ -100,17 +160,28 @@ export async function POST(request: Request) {
               }
             : undefined,
       },
-      include: { correctiveActions: true },
+      include: {
+        location: { select: { id: true, code: true, name: true } },
+        asset: { select: { id: true, assetCode: true, name: true } },
+        correctiveActions: true,
+      },
     });
 
     await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
+      locationId: finalLocationId,
       action: "DEFECT_RECORDED",
       module: "TQM_QUALITY",
       entityType: "Defect",
       entityId: defect.id,
-      details: { defectCode: defect.defectCode, severity: data.severity, rootCauseCat: data.rootCauseCat },
+      details: {
+        defectCode: defect.defectCode,
+        severity: data.severity,
+        rootCauseCat: data.rootCauseCat,
+        locationId: finalLocationId,
+        assetId: data.assetId ?? null,
+      },
     });
 
     return NextResponse.json({ defect }, { status: 201 });

@@ -443,6 +443,8 @@ model ParkingLocation {
   shiftAssignments ShiftAssignment[]
   staffMembers     Staff[]
   scopeAssignments AdminScopeAssignment[]
+  complaints       Complaint[]
+  defects          Defect[]
 }
 
 model ParkingFloor {
@@ -902,6 +904,7 @@ model Asset {
   slot                ParkingSlot?         @relation(fields: [slotId], references: [id])
   vendor              Vendor?              @relation(fields: [vendorId], references: [id])
   maintenanceRequests MaintenanceRequest[]
+  defects             Defect[]
 
   @@index([status, type])
 }
@@ -963,6 +966,7 @@ model Complaint {
   id          String     @id @default(uuid())
   caseNumber  String     @unique
   customerId  String?
+  locationId  String?
   category    String
   priority    Priority   @default(MEDIUM)
   status      CaseStatus @default(OPEN)
@@ -975,10 +979,12 @@ model Complaint {
   updatedAt   DateTime   @updatedAt
 
   customer Customer?         @relation(fields: [customerId], references: [id])
+  location ParkingLocation?  @relation(fields: [locationId], references: [id])
   assignee User?             @relation("ComplaintAssignee", fields: [assignedTo], references: [id])
   updates  ComplaintUpdate[]
 
   @@index([status, priority])
+  @@index([locationId, createdAt])
 }
 
 model ComplaintUpdate {
@@ -1038,6 +1044,8 @@ model Defect {
   defectCode    String         @unique
   title         String
   module        String
+  locationId    String?
+  assetId       String?
   rootCauseCat  String
   severity      DefectSeverity @default(MEDIUM)
   description   String
@@ -1046,8 +1054,13 @@ model Defect {
   isSampleData  Boolean        @default(false)
   createdAt     DateTime       @default(now())
 
+  location          ParkingLocation?   @relation(fields: [locationId], references: [id])
+  asset             Asset?             @relation(fields: [assetId], references: [id])
   reporter          User               @relation("DefectReporter", fields: [reportedById], references: [id])
   correctiveActions CorrectiveAction[]
+
+  @@index([locationId, createdAt])
+  @@index([assetId])
 }
 
 model CorrectiveAction {

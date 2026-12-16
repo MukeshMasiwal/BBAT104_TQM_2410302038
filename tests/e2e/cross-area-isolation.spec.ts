@@ -8,12 +8,49 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
     await page.getByRole("button", { name: "Sign In" }).click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
-    const { locNorthId, northSlotId, northName } = await page.evaluate(async () => {
+    const { locNorthId, northSlotId, northName, northComplaintId, northDefectId } = await page.evaluate(async () => {
       const p = await (await fetch("/api/platform")).json();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const north = p.locations.find((l: any) => l.code === "LOC-NORTH");
       const slot = north.floors[0].zones[0].slots[0];
-      return { locNorthId: north.id, northSlotId: slot.id, northName: north.name };
+
+      // Create a complaint and defect in LOC-NORTH as Global Super Admin
+      const cmpRes = await (
+        await fetch("/api/complaints", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            locationId: north.id,
+            category: "SECURITY_INCIDENT",
+            priority: "HIGH",
+            subject: "North Gate Barrier Sensor Issue",
+            description: "North annex barrier sensor misfired during audit",
+          }),
+        })
+      ).json();
+
+      const defRes = await (
+        await fetch("/api/tqm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            locationId: north.id,
+            title: "North Annex Loop Delay",
+            module: "M03_ENTRY_EXIT",
+            rootCauseCat: "Hardware",
+            severity: "MEDIUM",
+            description: "North annex entry loop latency above 2s",
+          }),
+        })
+      ).json();
+
+      return {
+        locNorthId: north.id,
+        northSlotId: slot.id,
+        northName: north.name,
+        northComplaintId: cmpRes.complaint.id,
+        northDefectId: defRes.defect.id,
+      };
     });
 
     await page.getByTestId("header-logout-btn").click();
@@ -25,7 +62,7 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
     const checks = await page.evaluate(
-      async ({ locNorthId, northSlotId, northName }) => {
+      async ({ locNorthId, northSlotId, northName, northComplaintId, northDefectId }) => {
         // Facility overview must only contain LOC-MAIN, never LOC-NORTH
         const fac = await (await fetch("/api/facility/overview")).json();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -89,6 +126,50 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
         // Platform Control Centre -> 403
         const platGet = await fetch("/api/platform");
 
+        // Cross-area Complaints isolation
+        const cmpList = await (await fetch("/api/complaints")).json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const hasNorthComplaint = cmpList.complaints.some((c: any) => c.id === northComplaintId);
+        const cmpGetCross = await fetch(`/api/complaints?locationId=${locNorthId}`);
+        const cmpPostCross = await fetch("/api/complaints", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            locationId: locNorthId,
+            category: "BILLING_DISPUTE",
+            priority: "LOW",
+            subject: "Cross-area complaint",
+            description: "Should be blocked",
+          }),
+        });
+        const cmpPatchCross = await fetch("/api/complaints", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: northComplaintId, status: "RESOLVED" }),
+        });
+
+        // Cross-area TQM Defect isolation
+        const tqmList = await (await fetch("/api/tqm")).json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const hasNorthDefect = tqmList.defects.some((d: any) => d.id === northDefectId);
+        const tqmGetCross = await fetch(`/api/tqm?locationId=${locNorthId}`);
+        const tqmPostCross = await fetch("/api/tqm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            locationId: locNorthId,
+            title: "Cross-area defect",
+            module: "M03_ENTRY_EXIT",
+            rootCauseCat: "Process",
+            severity: "LOW",
+            description: "Should be blocked",
+          }),
+        });
+
+        // Shared Customer & Vehicle endpoints remain globally accessible
+        const vehiclesOk = (await fetch("/api/vehicles?pageSize=5")).ok;
+        const customersOk = (await fetch("/api/customers?pageSize=5")).ok;
+
         return {
           hasNorthInFacility,
           slotPatch: slotPatch.status,
@@ -100,9 +181,18 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
           ratePost: ratePost.status,
           areaGet: areaGet.status,
           platGet: platGet.status,
+          hasNorthComplaint,
+          cmpGetCross: cmpGetCross.status,
+          cmpPostCross: cmpPostCross.status,
+          cmpPatchCross: cmpPatchCross.status,
+          hasNorthDefect,
+          tqmGetCross: tqmGetCross.status,
+          tqmPostCross: tqmPostCross.status,
+          vehiclesOk,
+          customersOk,
         };
       },
-      { locNorthId, northSlotId, northName }
+      { locNorthId, northSlotId, northName, northComplaintId, northDefectId }
     );
 
     expect(checks.hasNorthInFacility).toBe(false);
@@ -115,6 +205,15 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
     expect(checks.ratePost).toBe(403);
     expect(checks.areaGet).toBe(403);
     expect(checks.platGet).toBe(403);
+    expect(checks.hasNorthComplaint).toBe(false);
+    expect(checks.cmpGetCross).toBe(403);
+    expect(checks.cmpPostCross).toBe(403);
+    expect(checks.cmpPatchCross).toBe(403);
+    expect(checks.hasNorthDefect).toBe(false);
+    expect(checks.tqmGetCross).toBe(403);
+    expect(checks.tqmPostCross).toBe(403);
+    expect(checks.vehiclesOk).toBe(true);
+    expect(checks.customersOk).toBe(true);
 
     await page.getByTestId("header-logout-btn").click();
     await expect(page).toHaveURL(/\/login/);

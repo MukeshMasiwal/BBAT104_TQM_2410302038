@@ -49,7 +49,7 @@ export default async function DashboardOverviewPage() {
       where: { ...paymentFilter, status: "SUCCESS", createdAt: { gte: startOfToday } },
       _sum: { amount: true },
     }),
-    prisma.complaint.count({ where: { status: { in: ["OPEN", "ASSIGNED", "IN_PROGRESS", "ESCALATED"] } } }),
+    prisma.complaint.count({ where: { ...assetFilter, status: { in: ["OPEN", "ASSIGNED", "IN_PROGRESS", "ESCALATED"] } } }),
     prisma.asset.count({ where: { ...assetFilter, status: { in: ["FAULTY", "UNDER_MAINTENANCE"] } } }),
     prisma.refund.count({ where: { ...(scope.locationIds ? { payment: paymentFilter } : {}), status: "REQUESTED" } }),
     prisma.parkingSession.findMany({

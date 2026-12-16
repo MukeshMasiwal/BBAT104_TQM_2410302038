@@ -11,6 +11,12 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
   const [kpis, setKpis] = useState<any[]>([]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [defects, setDefects] = useState<any[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [locations, setLocations] = useState<any[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [assets, setAssets] = useState<any[]>([]);
+  const [locationId, setLocationId] = useState("");
+  const [assetId, setAssetId] = useState("");
   const [title, setTitle] = useState("");
   const [moduleName, setModuleName] = useState("M03_ENTRY_EXIT");
   const [rootCauseCat, setRootCauseCat] = useState("Process");
@@ -18,6 +24,7 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
   const [description, setDescription] = useState("");
   const [actionPlan, setActionPlan] = useState("");
   const [ownerName, setOwnerName] = useState("");
+  const [err, setErr] = useState("");
 
   async function loadTqm() {
     const res = await fetch("/api/tqm");
@@ -25,6 +32,9 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
       const d = await res.json();
       setKpis(d.kpis || []);
       setDefects(d.defects || []);
+      setLocations(d.locations || []);
+      setAssets(d.assets || []);
+      if (!locationId && d.locations?.length) setLocationId(d.locations[0].id);
     }
   }
 
@@ -35,17 +45,23 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
         if (!d) return;
         setKpis(d.kpis || []);
         setDefects(d.defects || []);
+        setLocations(d.locations || []);
+        setAssets(d.assets || []);
+        if (d.locations?.length) setLocationId(d.locations[0].id);
       });
   }, []);
 
   async function handleAddDefect(e: React.FormEvent) {
     e.preventDefault();
+    setErr("");
     const res = await fetch("/api/tqm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title,
         module: moduleName,
+        locationId: locationId || undefined,
+        assetId: assetId || undefined,
         rootCauseCat,
         severity,
         description,
@@ -53,17 +69,25 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
         ownerName: ownerName || undefined,
       }),
     });
-    if (res.ok) {
-      setTitle("");
-      setDescription("");
-      setActionPlan("");
-      setOwnerName("");
-      loadTqm();
+    if (!res.ok) {
+      const d = await res.json();
+      setErr(d.error || "Failed to record defect");
+      return;
     }
+    setTitle("");
+    setDescription("");
+    setActionPlan("");
+    setOwnerName("");
+    setAssetId("");
+    loadTqm();
   }
+
+  const locationAssets = assets.filter((a) => !locationId || a.locationId === locationId);
 
   return (
     <div className="space-y-6">
+      {err && <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {kpis.map((k) => (
           <Card key={k.code}>
@@ -86,7 +110,39 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
             <CardTitle>Log Process Defect & Corrective Action (CAPA)</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleAddDefect} className="grid gap-3 sm:grid-cols-3 items-end">
+            <form onSubmit={handleAddDefect} className="grid gap-3 sm:grid-cols-4 items-end">
+              <div>
+                <label className="text-xs font-medium text-slate-700">Location</label>
+                <select
+                  value={locationId}
+                  onChange={(e) => {
+                    setLocationId(e.target.value);
+                    setAssetId("");
+                  }}
+                  className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name} ({l.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Asset / Equipment (Optional)</label>
+                <select
+                  value={assetId}
+                  onChange={(e) => setAssetId(e.target.value)}
+                  className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="">None / Process-level</option>
+                  {locationAssets.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.assetCode} - {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div>
                 <label className="text-xs font-medium text-slate-700">Defect Title *</label>
                 <Input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Slow QR scan at Gate 1" className="mt-1" />
@@ -145,8 +201,9 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
               <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-2.5">Code</th>
+                  <th className="px-4 py-2.5">Location</th>
                   <th className="px-4 py-2.5">Title</th>
-                  <th className="px-4 py-2.5">Module</th>
+                  <th className="px-4 py-2.5">Asset</th>
                   <th className="px-4 py-2.5">Root Cause</th>
                   <th className="px-4 py-2.5">Severity</th>
                   <th className="px-4 py-2.5">Corrective Action</th>
@@ -156,8 +213,9 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
                 {defects.map((d) => (
                   <tr key={d.id}>
                     <td className="px-4 py-2.5 font-mono text-xs">{d.defectCode}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs">{d.location?.code ?? "GLOBAL"}</td>
                     <td className="px-4 py-2.5 font-medium">{d.title}</td>
-                    <td className="px-4 py-2.5 text-xs">{d.module}</td>
+                    <td className="px-4 py-2.5 text-xs">{d.asset?.assetCode ?? "-"}</td>
                     <td className="px-4 py-2.5 text-xs">{d.rootCauseCat}</td>
                     <td className="px-4 py-2.5">
                       <Badge variant={d.severity === "CRITICAL" || d.severity === "HIGH" ? "danger" : "warning"}>
@@ -169,6 +227,13 @@ export function TqmClient({ canCreate }: { canCreate: boolean }) {
                     </td>
                   </tr>
                 ))}
+                {defects.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
+                      No defects recorded in your assigned scope.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

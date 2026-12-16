@@ -9,17 +9,25 @@ import { Badge } from "@/components/ui/badge";
 export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [complaints, setComplaints] = useState<any[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [locations, setLocations] = useState<any[]>([]);
+  const [locationId, setLocationId] = useState("");
   const [category, setCategory] = useState("BILLING_DISPUTE");
   const [priority] = useState("MEDIUM");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
   const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
 
   async function loadAll() {
     const res = await fetch("/api/complaints");
     if (res.ok) {
       const d = await res.json();
       setComplaints(d.complaints || []);
+      setLocations(d.locations || []);
+      if (!locationId && d.locations?.length) {
+        setLocationId(d.locations[0].id);
+      }
     }
   }
 
@@ -27,27 +35,43 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
     fetch("/api/complaints")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d) setComplaints(d.complaints || []);
+        if (!d) return;
+        setComplaints(d.complaints || []);
+        setLocations(d.locations || []);
+        if (d.locations?.length) {
+          setLocationId(d.locations[0].id);
+        }
       });
   }, []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    setErr("");
+    setMsg("");
     const res = await fetch("/api/complaints", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category, priority, subject, description }),
+      body: JSON.stringify({
+        category,
+        priority,
+        subject,
+        description,
+        locationId: locationId || undefined,
+      }),
     });
-    if (res.ok) {
-      const d = await res.json();
-      setMsg(`Case ${d.complaint.caseNumber} logged.`);
-      setSubject("");
-      setDescription("");
-      loadAll();
+    const d = await res.json();
+    if (!res.ok) {
+      setErr(d.error || "Failed to log complaint");
+      return;
     }
+    setMsg(`Case ${d.complaint.caseNumber} logged.`);
+    setSubject("");
+    setDescription("");
+    loadAll();
   }
 
   async function handleResolve(id: string) {
+    setErr("");
     const res = await fetch("/api/complaints", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -58,11 +82,17 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
         note: "Case marked resolved",
       }),
     });
-    if (res.ok) loadAll();
+    if (!res.ok) {
+      const d = await res.json();
+      setErr(d.error || "Failed to resolve complaint");
+      return;
+    }
+    loadAll();
   }
 
   return (
     <div className="space-y-6">
+      {err && <div className="rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</div>}
       {msg && <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{msg}</div>}
 
       <Card>
@@ -70,7 +100,21 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
           <CardTitle>Log Customer Complaint / Incident</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-4 items-end">
+          <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-5 items-end">
+            <div>
+              <label className="text-xs font-medium text-slate-700">Location</label>
+              <select
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+              >
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.code})
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="text-xs font-medium text-slate-700">Category</label>
               <select
@@ -108,6 +152,7 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
               <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500">
                 <tr>
                   <th className="px-4 py-2.5">Case No</th>
+                  <th className="px-4 py-2.5">Location</th>
                   <th className="px-4 py-2.5">Category</th>
                   <th className="px-4 py-2.5">Subject</th>
                   <th className="px-4 py-2.5">Priority</th>
@@ -119,6 +164,7 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
                 {complaints.map((c) => (
                   <tr key={c.id}>
                     <td className="px-4 py-2.5 font-mono text-xs">{c.caseNumber}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs">{c.location?.code ?? "GLOBAL"}</td>
                     <td className="px-4 py-2.5 text-xs">{c.category}</td>
                     <td className="px-4 py-2.5 font-medium">{c.subject}</td>
                     <td className="px-4 py-2.5">{c.priority}</td>
@@ -136,6 +182,13 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
                     </td>
                   </tr>
                 ))}
+                {complaints.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
+                      No complaints found in your assigned scope.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CaseStatus, Priority } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth";
+import { AuthorizationError, requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const createComplaintSchema = z.object({
   category: z.string().min(2),
@@ -13,6 +14,7 @@ const createComplaintSchema = z.object({
   subject: z.string().min(3),
   description: z.string().min(5),
   customerId: z.string().uuid().optional().nullable(),
+  locationId: z.string().uuid().optional().nullable(),
 });
 
 const updateComplaintSchema = z.object({
@@ -22,13 +24,27 @@ const updateComplaintSchema = z.object({
   note: z.string().optional(),
 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    await requirePermission("M09_COMPLAINTS", "view");
-    const [complaints, incidents, supportTickets] = await Promise.all([
+    const user = await requirePermission("M09_COMPLAINTS", "view");
+    const scope = await getUserScopeContext(user);
+    const { searchParams } = new URL(request.url);
+    const requestedLocationId = searchParams.get("locationId");
+
+    if (requestedLocationId) {
+      assertLocationAccess(scope, requestedLocationId);
+    }
+
+    const locIds = requestedLocationId ? [requestedLocationId] : scope.locationIds;
+    const complaintWhere = locIds ? { locationId: { in: locIds } } : {};
+    const locWhere = scope.locationIds ? { id: { in: scope.locationIds }, isActive: true } : { isActive: true };
+
+    const [complaints, incidents, supportTickets, locations] = await Promise.all([
       prisma.complaint.findMany({
+        where: complaintWhere,
         include: {
           customer: true,
+          location: { select: { id: true, code: true, name: true } },
           assignee: { select: { name: true, email: true } },
           updates: { orderBy: { createdAt: "desc" } },
         },
@@ -37,9 +53,14 @@ export async function GET() {
       }),
       prisma.incident.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
       prisma.supportTicket.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
+      prisma.parkingLocation.findMany({
+        where: locWhere,
+        select: { id: true, code: true, name: true },
+        orderBy: { name: "asc" },
+      }),
     ]);
 
-    return NextResponse.json({ complaints, incidents, supportTickets });
+    return NextResponse.json({ complaints, incidents, supportTickets, locations });
   } catch (err) {
     return handleApiError(err);
   }
@@ -48,8 +69,16 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M09_COMPLAINTS", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = createComplaintSchema.parse(body);
+
+    const targetLocationId = data.locationId ?? scope.locationIds?.[0] ?? null;
+    if (targetLocationId) {
+      assertLocationAccess(scope, targetLocationId);
+    } else if (scope.locationIds !== null) {
+      throw new AuthorizationError("Forbidden: no assigned location scope for complaint creation", 403);
+    }
 
     const complaint = await prisma.complaint.create({
       data: {
@@ -59,6 +88,7 @@ export async function POST(request: Request) {
         subject: data.subject,
         description: data.description,
         customerId: data.customerId || null,
+        locationId: targetLocationId,
         status: "OPEN",
         updates: {
           create: {
@@ -67,17 +97,21 @@ export async function POST(request: Request) {
           },
         },
       },
-      include: { updates: true },
+      include: {
+        location: { select: { id: true, code: true, name: true } },
+        updates: true,
+      },
     });
 
     await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
+      locationId: targetLocationId,
       action: "COMPLAINT_CREATED",
       module: "M09_COMPLAINTS",
       entityType: "Complaint",
       entityId: complaint.id,
-      details: { caseNumber: complaint.caseNumber, category: data.category },
+      details: { caseNumber: complaint.caseNumber, category: data.category, locationId: targetLocationId },
     });
 
     return NextResponse.json({ complaint }, { status: 201 });
@@ -89,8 +123,20 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M09_COMPLAINTS", "edit");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = updateComplaintSchema.parse(body);
+
+    const existing = await prisma.complaint.findUnique({ where: { id: data.id } });
+    if (!existing) {
+      return NextResponse.json({ error: "Complaint not found" }, { status: 404 });
+    }
+    if (scope.locationIds !== null) {
+      if (!existing.locationId) {
+        throw new AuthorizationError("Forbidden: unscoped historical complaint requires Global Admin", 403);
+      }
+      assertLocationAccess(scope, existing.locationId);
+    }
 
     const updated = await prisma.complaint.update({
       where: { id: data.id },
@@ -113,6 +159,7 @@ export async function PATCH(request: Request) {
     await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
+      locationId: existing.locationId,
       action: "COMPLAINT_UPDATED",
       module: "M09_COMPLAINTS",
       entityType: "Complaint",
