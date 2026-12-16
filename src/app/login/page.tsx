@@ -25,7 +25,9 @@ const MODULE_LABELS: Record<ModuleCode, string> = {
 };
 
 const DEMO_ACCOUNTS = [
-  { role: "Super Admin", roleCode: "SUPER_ADMIN" as const, email: "superadmin@parkflow.local", pass: "Admin@123" },
+  { role: "Global Super Admin", roleCode: "SUPER_ADMIN" as const, email: "superadmin@parkflow.local", pass: "Admin@123" },
+  { role: "Area Super Admin (Main)", roleCode: "AREA_SUPER_ADMIN" as const, email: "area.main@parkflow.local", pass: "Admin@123" },
+  { role: "Area Super Admin (North)", roleCode: "AREA_SUPER_ADMIN" as const, email: "area.north@parkflow.local", pass: "Admin@123" },
   { role: "Admin", roleCode: "ADMIN" as const, email: "admin@parkflow.local", pass: "Admin@123" },
   { role: "Parking Manager", roleCode: "PARKING_MANAGER" as const, email: "manager@parkflow.local", pass: "Staff@123" },
   { role: "Parking Supervisor", roleCode: "PARKING_SUPERVISOR" as const, email: "supervisor@parkflow.local", pass: "Staff@123" },

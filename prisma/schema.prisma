@@ -14,6 +14,7 @@ datasource db {
 
 enum RoleCode {
   SUPER_ADMIN
+  AREA_SUPER_ADMIN
   ADMIN
   PARKING_MANAGER
   PARKING_SUPERVISOR
@@ -26,6 +27,12 @@ enum RoleCode {
   FINANCE_OFFICER
   AUDITOR
   CUSTOMER
+}
+
+enum AccessScope {
+  GLOBAL
+  AREA
+  LOCATION
 }
 
 enum SlotStatus {
@@ -181,6 +188,8 @@ model User {
   collectedPayments Payment[]        @relation("PaymentCashier")
   assignedComplaints Complaint[]     @relation("ComplaintAssignee")
   reportedDefects   Defect[]         @relation("DefectReporter")
+  scopeAssignments  AdminScopeAssignment[] @relation("AdminScopeUser")
+  grantedScopes     AdminScopeAssignment[] @relation("AdminScopeAssigner")
 
   @@index([email])
   @@index([isActive])
@@ -252,12 +261,37 @@ model Staff {
   employeeCode String   @unique
   department   String
   designation  String
+  locationId   String?
   joinedAt     DateTime @default(now())
   isActive     Boolean  @default(true)
 
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  location         ParkingLocation?  @relation(fields: [locationId], references: [id])
   shiftAssignments ShiftAssignment[]
   trainingRecords  TrainingRecord[]
+
+  @@index([locationId])
+}
+
+model AdminScopeAssignment {
+  id         String      @id @default(uuid())
+  userId     String
+  scope      AccessScope @default(LOCATION)
+  locationId String?
+  zoneId     String?
+  assignedBy String?
+  isActive   Boolean     @default(true)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  user     User             @relation("AdminScopeUser", fields: [userId], references: [id], onDelete: Cascade)
+  assigner User?            @relation("AdminScopeAssigner", fields: [assignedBy], references: [id])
+  location ParkingLocation? @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  zone     ParkingZone?     @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+  @@index([locationId])
+  @@index([zoneId])
 }
 
 model Shift {
@@ -407,6 +441,8 @@ model ParkingLocation {
   permits          Permit[]
   assets           Asset[]
   shiftAssignments ShiftAssignment[]
+  staffMembers     Staff[]
+  scopeAssignments AdminScopeAssignment[]
 }
 
 model ParkingFloor {
@@ -430,8 +466,9 @@ model ParkingZone {
   isEmergency Boolean @default(false)
   isActive    Boolean @default(true)
 
-  floor ParkingFloor  @relation(fields: [floorId], references: [id], onDelete: Cascade)
-  slots ParkingSlot[]
+  floor            ParkingFloor           @relation(fields: [floorId], references: [id], onDelete: Cascade)
+  slots            ParkingSlot[]
+  scopeAssignments AdminScopeAssignment[]
 
   @@unique([floorId, code])
 }
@@ -1044,6 +1081,7 @@ model AuditLog {
   id         String   @id @default(uuid())
   actorId    String?
   actorEmail String?
+  locationId String?
   action     String
   module     String
   entityType String
@@ -1056,6 +1094,7 @@ model AuditLog {
 
   @@index([module, createdAt])
   @@index([actorId, createdAt])
+  @@index([locationId, createdAt])
 }
 
 model Notification {

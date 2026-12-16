@@ -12,7 +12,8 @@ async function main() {
 
   // 1. Roles
   const roleDefs: { code: RoleCode; name: string; description: string }[] = [
-    { code: "SUPER_ADMIN", name: "Super Admin", description: "Full system control" },
+    { code: "SUPER_ADMIN", name: "Global Super Admin", description: "Full platform-wide control" },
+    { code: "AREA_SUPER_ADMIN", name: "Area Super Admin", description: "Scoped location/area administration" },
     { code: "ADMIN", name: "Admin", description: "Administrative & user management" },
     { code: "PARKING_MANAGER", name: "Parking Manager", description: "Site operations & tariffs" },
     { code: "PARKING_SUPERVISOR", name: "Parking Supervisor", description: "Shift & exception approvals" },
@@ -51,7 +52,9 @@ async function main() {
     desig?: string;
     empCode?: string;
   }[] = [
-    { email: "superadmin@parkflow.local", name: "Aarav Mehta", role: "SUPER_ADMIN", hash: adminHash, dept: "IT & Governance", desig: "Super Admin", empCode: "EMP-001" },
+    { email: "superadmin@parkflow.local", name: "Aarav Mehta", role: "SUPER_ADMIN", hash: adminHash, dept: "IT & Governance", desig: "Global Super Admin", empCode: "EMP-001" },
+    { email: "area.main@parkflow.local", name: "Ritu Kapoor", role: "AREA_SUPER_ADMIN", hash: adminHash, dept: "Area Operations", desig: "Area Super Admin (Main)", empCode: "EMP-013" },
+    { email: "area.north@parkflow.local", name: "Sanjay Gupta", role: "AREA_SUPER_ADMIN", hash: adminHash, dept: "Area Operations", desig: "Area Super Admin (North)", empCode: "EMP-014" },
     { email: "admin@parkflow.local", name: "Priya Sharma", role: "ADMIN", hash: adminHash, dept: "Administration", desig: "System Admin", empCode: "EMP-002" },
     { email: "manager@parkflow.local", name: "Vikram Nair", role: "PARKING_MANAGER", hash: staffHash, dept: "Operations", desig: "Site Manager", empCode: "EMP-003" },
     { email: "supervisor@parkflow.local", name: "Neha Verma", role: "PARKING_SUPERVISOR", hash: staffHash, dept: "Operations", desig: "Shift Supervisor", empCode: "EMP-004" },
@@ -194,6 +197,51 @@ async function main() {
   await createSlots(zoneA.id, sc2W.id, "A", 8, { 8: "BLOCKED" });
   await createSlots(zoneB.id, sc4W.id, "B", 10, { 9: "RESERVED" });
   await createSlots(zoneC.id, scEV.id, "EV", 6, { 6: "MAINTENANCE" });
+
+  // 5b. Second Location (North Campus Annex) for Multi-Area Scope Isolation
+  const locNorth = await prisma.parkingLocation.upsert({
+    where: { code: "LOC-NORTH" },
+    update: {},
+    create: {
+      code: "LOC-NORTH",
+      name: "North Campus Annex",
+      address: "North Gate Sector 18",
+      operatingHours: "06:00 - 23:00",
+      totalCapacity: 8,
+    },
+  });
+  const northFloor = await prisma.parkingFloor.upsert({
+    where: { locationId_floorCode: { locationId: locNorth.id, floorCode: "G" } },
+    update: {},
+    create: { locationId: locNorth.id, floorCode: "G", name: "Ground Level", sortOrder: 1 },
+  });
+  const northZone = await prisma.parkingZone.upsert({
+    where: { floorId_code: { floorId: northFloor.id, code: "ZN" } },
+    update: {},
+    create: { floorId: northFloor.id, code: "ZN", name: "Zone N (North 4W)" },
+  });
+  await createSlots(northZone.id, sc4W.id, "N", 8);
+
+  // Assign Area Super Admins to their respective locations (idempotent)
+  const areaMainUserId = usersMap["area.main@parkflow.local"];
+  const areaNorthUserId = usersMap["area.north@parkflow.local"];
+  const globalAdminId = usersMap["superadmin@parkflow.local"];
+  if (areaMainUserId) {
+    const existingMainScope = await prisma.adminScopeAssignment.count({ where: { userId: areaMainUserId } });
+    if (existingMainScope === 0) {
+      await prisma.adminScopeAssignment.create({
+        data: { userId: areaMainUserId, scope: "LOCATION", locationId: loc.id, assignedBy: globalAdminId },
+      });
+    }
+  }
+  if (areaNorthUserId) {
+    const existingNorthScope = await prisma.adminScopeAssignment.count({ where: { userId: areaNorthUserId } });
+    if (existingNorthScope === 0) {
+      await prisma.adminScopeAssignment.create({
+        data: { userId: areaNorthUserId, scope: "LOCATION", locationId: locNorth.id, assignedBy: globalAdminId },
+      });
+    }
+  }
 
   // 6. Gates & Devices
   const entryGate = await prisma.gate.upsert({

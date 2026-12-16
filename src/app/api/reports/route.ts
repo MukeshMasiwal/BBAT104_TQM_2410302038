@@ -2,12 +2,24 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 export async function GET(request: Request) {
   try {
-    await requirePermission("M08_REPORTS", "access_reports");
+    const user = await requirePermission("M08_REPORTS", "access_reports");
+    const scope = await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const format = searchParams.get("format");
+    const locationId = searchParams.get("locationId");
+
+    if (locationId) {
+      assertLocationAccess(scope, locationId);
+    }
+
+    const targetLocIds = locationId ? [locationId] : scope.locationIds;
+    const slotFilter = targetLocIds ? { zone: { floor: { locationId: { in: targetLocIds } } } } : {};
+    const sessionFilter = targetLocIds ? { slot: { zone: { floor: { locationId: { in: targetLocIds } } } } } : {};
+    const paymentScopeFilter = targetLocIds ? { bill: { session: sessionFilter } } : {};
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
@@ -31,20 +43,21 @@ export async function GET(request: Request) {
       recentPayments,
       reservationStats,
     ] = await Promise.all([
-      prisma.parkingSlot.groupBy({ by: ["status"], _count: { id: true } }),
-      prisma.parkingSession.count({ where: { status: { in: ["ACTIVE", "PAYMENT_PENDING", "PAID"] } } }),
-      prisma.parkingSession.count({ where: { entryTime: { gte: startOfToday } } }),
-      prisma.parkingSession.count({ where: { exitTime: { gte: startOfToday } } }),
+      prisma.parkingSlot.groupBy({ by: ["status"], where: slotFilter, _count: { id: true } }),
+      prisma.parkingSession.count({ where: { ...sessionFilter, status: { in: ["ACTIVE", "PAYMENT_PENDING", "PAID"] } } }),
+      prisma.parkingSession.count({ where: { ...sessionFilter, entryTime: { gte: startOfToday } } }),
+      prisma.parkingSession.count({ where: { ...sessionFilter, exitTime: { gte: startOfToday } } }),
       prisma.payment.aggregate({
-        where: { status: "SUCCESS", createdAt: { gte: startOfToday } },
+        where: { ...paymentScopeFilter, status: "SUCCESS", createdAt: { gte: startOfToday } },
         _sum: { amount: true },
       }),
       prisma.payment.aggregate({
-        where: { status: "SUCCESS", createdAt: { gte: startOfMonth } },
+        where: { ...paymentScopeFilter, status: "SUCCESS", createdAt: { gte: startOfMonth } },
         _sum: { amount: true },
       }),
       prisma.payment.aggregate({
         where: {
+          ...paymentScopeFilter,
           status: "SUCCESS",
           createdAt: { gte: startOfToday },
           paymentMethod: { code: "CASH" },
@@ -53,6 +66,7 @@ export async function GET(request: Request) {
       }),
       prisma.payment.aggregate({
         where: {
+          ...paymentScopeFilter,
           status: "SUCCESS",
           createdAt: { gte: startOfToday },
           paymentMethod: { isDigital: true },

@@ -26,7 +26,8 @@ export type ModuleCode =
   | "TQM_QUALITY";
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
-  SUPER_ADMIN: "Super Admin",
+  SUPER_ADMIN: "Global Super Admin",
+  AREA_SUPER_ADMIN: "Area Super Admin",
   ADMIN: "Admin",
   PARKING_MANAGER: "Parking Manager",
   PARKING_SUPERVISOR: "Parking Supervisor",
@@ -69,6 +70,19 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
     M09_COMPLAINTS: ALL_ACTIONS,
     M10_ADMIN: ALL_ACTIONS,
     TQM_QUALITY: ALL_ACTIONS,
+  },
+  AREA_SUPER_ADMIN: {
+    M01_CUSTOMERS: ["view", "create", "edit", "export"],
+    M02_FACILITY: ["view", "create", "edit", "approve"],
+    M03_ENTRY_EXIT: ["view", "create", "edit", "approve", "export"],
+    M04_RESERVATIONS: ["view", "create", "edit", "delete", "approve"],
+    M05_BILLING: ["view", "create", "edit", "approve", "export", "manage_finance"],
+    M06_STAFF: ["view", "create", "edit", "approve", "manage_users"],
+    M07_MAINTENANCE: ["view", "create", "edit", "approve"],
+    M08_REPORTS: ["view", "export", "access_reports"],
+    M09_COMPLAINTS: ["view", "create", "edit", "approve"],
+    M10_ADMIN: ["view", "create", "edit", "manage_users", "access_audit"],
+    TQM_QUALITY: ["view", "create", "edit", "approve", "export"],
   },
   ADMIN: {
     M01_CUSTOMERS: ["view", "create", "edit", "delete", "export"],
@@ -195,4 +209,12 @@ export function getAccessibleModules(roles: RoleCode[]): ModuleCode[] {
     }
   }
   return Array.from(modules);
+}
+
+export function isGlobalSuperAdmin(roles: RoleCode[]): boolean {
+  return roles.includes("SUPER_ADMIN");
+}
+
+export function isAreaSuperAdmin(roles: RoleCode[]): boolean {
+  return roles.includes("AREA_SUPER_ADMIN");
 }

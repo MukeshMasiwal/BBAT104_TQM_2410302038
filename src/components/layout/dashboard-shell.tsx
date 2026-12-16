@@ -16,6 +16,8 @@ import {
   BarChart3,
   MessageSquareWarning,
   ShieldCheck,
+  Globe,
+  MapPin,
   Award,
   HelpCircle,
   Info,
@@ -32,10 +34,13 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   module?: ModuleCode;
+  rolesOnly?: RoleCode[];
 }
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/platform", label: "Global Control Centre", icon: Globe, rolesOnly: ["SUPER_ADMIN"] },
+  { href: "/dashboard/area-admin", label: "Area Admin Console", icon: MapPin, rolesOnly: ["AREA_SUPER_ADMIN", "SUPER_ADMIN"] },
   { href: "/dashboard/entry-exit", label: "Entry & Exit (QR)", icon: QrCode, module: "M03_ENTRY_EXIT" },
   { href: "/dashboard/facility", label: "Facility & Slots", icon: ParkingSquare, module: "M02_FACILITY" },
   { href: "/dashboard/customers", label: "Customers & Vehicles", icon: CarFront, module: "M01_CUSTOMERS" },
@@ -68,9 +73,12 @@ export function DashboardShell({ user, title, children }: DashboardShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const visibleNav = NAV_ITEMS.filter(
-    (item) => !item.module || hasPermission(user.roles, item.module, "view")
-  );
+  const visibleNav = NAV_ITEMS.filter((item) => {
+    if (item.rolesOnly && !item.rolesOnly.some((r) => user.roles.includes(r))) {
+      return false;
+    }
+    return !item.module || hasPermission(user.roles, item.module, "view");
+  });
 
   async function handleLogout() {
     setLoggingOut(true);

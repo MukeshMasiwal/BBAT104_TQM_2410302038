@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { RoleCode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { hashPassword, requirePermission } from "@/lib/auth";
+import { hashPassword, requirePermission, AuthorizationError } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
+import { isGlobalSuperAdmin } from "@/lib/rbac";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const createStaffSchema = z.object({
   name: z.string().min(2),
@@ -16,13 +18,18 @@ const createStaffSchema = z.object({
   roleCode: z.nativeEnum(RoleCode),
   department: z.string().min(2),
   designation: z.string().min(2),
+  locationId: z.string().uuid().optional(),
 });
 
 export async function GET() {
   try {
-    await requirePermission("M06_STAFF", "view");
+    const user = await requirePermission("M06_STAFF", "view");
+    const scope = await getUserScopeContext(user);
+    const staffWhere = scope.locationIds !== null ? { locationId: { in: scope.locationIds } } : {};
+
     const [staff, roles] = await Promise.all([
       prisma.staff.findMany({
+        where: staffWhere,
         include: {
           user: {
             select: {
@@ -56,8 +63,25 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const admin = await requirePermission("M06_STAFF", "manage_users");
+    const scope = await getUserScopeContext(admin);
     const body = await request.json();
     const data = createStaffSchema.parse(body);
+
+    // Privilege escalation guard: only Global Super Admin can create Super Admin / Area Super Admin
+    if (
+      (data.roleCode === "SUPER_ADMIN" || data.roleCode === "AREA_SUPER_ADMIN") &&
+      !isGlobalSuperAdmin(admin.roles)
+    ) {
+      throw new AuthorizationError(
+        `Forbidden: only Global Super Admin can assign ${data.roleCode}`,
+        403
+      );
+    }
+
+    const assignedLocationId = data.locationId ?? scope.locationIds?.[0] ?? null;
+    if (assignedLocationId) {
+      assertLocationAccess(scope, assignedLocationId);
+    }
 
     const email = data.email.trim().toLowerCase();
     const existing = await prisma.user.findUnique({ where: { email } });

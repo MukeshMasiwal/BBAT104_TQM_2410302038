@@ -4,6 +4,7 @@ import { prisma } from "./prisma";
 interface AuditParams {
   actorId?: string | null;
   actorEmail?: string | null;
+  locationId?: string | null;
   action: string;
   module: string;
   entityType: string;
@@ -18,6 +19,7 @@ export async function recordAuditLog(params: AuditParams): Promise<void> {
       data: {
         actorId: params.actorId ?? null,
         actorEmail: params.actorEmail ?? null,
+        locationId: params.locationId ?? null,
         action: params.action,
         module: params.module,
         entityType: params.entityType,
