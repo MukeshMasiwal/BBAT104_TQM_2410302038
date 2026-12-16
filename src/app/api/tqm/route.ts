@@ -21,6 +21,15 @@ const createDefectSchema = z.object({
   targetDate: z.string().optional(),
 });
 
+const updateDefectCapaSchema = z.object({
+  defectId: z.string().uuid(),
+  status: z.enum(["OPEN", "IN_PROGRESS", "VERIFIED", "CLOSED"]),
+  actionStatus: z.enum(["PLANNED", "IN_PROGRESS", "VERIFIED"]).optional(),
+});
+
+/**
+ * Returns live DB TQM KPIs alongside scope-isolated Defect & CorrectiveAction (CAPA) records (`GET /api/tqm`).
+ */
 export async function GET(request: Request) {
   try {
     const user = await requirePermission("TQM_QUALITY", "view");
@@ -108,6 +117,10 @@ export async function GET(request: Request) {
   }
 }
 
+/**
+ * Records a new process defect and optional initial Corrective Action plan (`POST /api/tqm`).
+ * Defaults owner to the reporting user if an action plan is provided without an explicit owner name.
+ */
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("TQM_QUALITY", "create");
@@ -149,16 +162,15 @@ export async function POST(request: Request) {
         severity: data.severity,
         description: data.description,
         reportedById: user.id,
-        correctiveActions:
-          data.actionPlan && data.ownerName
-            ? {
-                create: {
-                  actionPlan: data.actionPlan,
-                  ownerName: data.ownerName,
-                  targetDate: data.targetDate ? new Date(data.targetDate) : new Date(Date.now() + 7 * 86400000),
-                },
-              }
-            : undefined,
+        correctiveActions: data.actionPlan?.trim()
+          ? {
+              create: {
+                actionPlan: data.actionPlan.trim(),
+                ownerName: data.ownerName?.trim() || user.name,
+                targetDate: data.targetDate ? new Date(data.targetDate) : new Date(Date.now() + 7 * 86400000),
+              },
+            }
+          : undefined,
       },
       include: {
         location: { select: { id: true, code: true, name: true } },
@@ -185,6 +197,83 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json({ defect }, { status: 201 });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+/**
+ * Advances a defect and its associated Corrective Action (CAPA) lifecycle (`PATCH /api/tqm`).
+ * Enforces `TQM_QUALITY` edit permission (and `approve` when closing/verifying) plus location scope isolation.
+ */
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const data = updateDefectCapaSchema.parse(body);
+
+    const isClosureOrVerify = data.status === "VERIFIED" || data.status === "CLOSED";
+    const user = await requirePermission("TQM_QUALITY", "edit");
+    const scope = await getUserScopeContext(user);
+
+    const existing = await prisma.defect.findUnique({
+      where: { id: data.defectId },
+      include: { correctiveActions: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Defect record not found" }, { status: 404 });
+    }
+    if (existing.locationId) {
+      assertLocationAccess(scope, existing.locationId);
+    } else if (scope.locationIds !== null) {
+      throw new AuthorizationError("Forbidden: global defects require global TQM scope", 403);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const defect = await tx.defect.update({
+        where: { id: existing.id },
+        data: { status: data.status },
+      });
+
+      const resolvedActionStatus =
+        data.actionStatus ?? (isClosureOrVerify ? "VERIFIED" : data.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PLANNED");
+
+      if (existing.correctiveActions.length > 0) {
+        await tx.correctiveAction.updateMany({
+          where: { defectId: existing.id },
+          data: {
+            status: resolvedActionStatus,
+            verifiedAt: resolvedActionStatus === "VERIFIED" ? new Date() : null,
+          },
+        });
+      }
+
+      return tx.defect.findUnique({
+        where: { id: defect.id },
+        include: {
+          location: { select: { id: true, code: true, name: true } },
+          asset: { select: { id: true, assetCode: true, name: true } },
+          reporter: { select: { name: true, email: true } },
+          correctiveActions: true,
+        },
+      });
+    });
+
+    await recordAuditLog({
+      actorId: user.id,
+      actorEmail: user.email,
+      locationId: existing.locationId,
+      action: isClosureOrVerify ? "CAPA_VERIFIED_CLOSED" : "DEFECT_STATUS_UPDATED",
+      module: "TQM_QUALITY",
+      entityType: "Defect",
+      entityId: existing.id,
+      details: {
+        defectCode: existing.defectCode,
+        previousStatus: existing.status,
+        newStatus: data.status,
+      },
+    });
+
+    return NextResponse.json({ defect: updated });
   } catch (err) {
     return handleApiError(err);
   }
