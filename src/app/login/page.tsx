@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,7 +42,6 @@ const DEMO_ACCOUNTS = [
 ];
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedRole, setSelectedRole] = useState<(typeof DEMO_ACCOUNTS)[number]>(DEMO_ACCOUNTS[4]);
@@ -68,8 +66,8 @@ export default function LoginPage() {
         setError(data.error || "Login failed");
         return;
       }
-      router.push("/dashboard");
-      router.refresh();
+      // Hard navigation ensures fresh SSR cookie read without Next.js client router/refresh race
+      window.location.assign("/dashboard");
     } catch {
       setError("Network error while signing in");
     } finally {
