@@ -13,6 +13,10 @@ interface AuditParams {
   ipAddress?: string | null;
 }
 
+/**
+ * Appends an immutable operational/security audit record (`AuditLog`) scoped to `locationId`
+ * where applicable. Failures are logged without rolling back completed financial settlements.
+ */
 export async function recordAuditLog(params: AuditParams): Promise<void> {
   try {
     await prisma.auditLog.create({

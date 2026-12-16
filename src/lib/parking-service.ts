@@ -30,6 +30,13 @@ export interface EntryInput {
   exceptionReason?: string;
 }
 
+/**
+ * Executes the M03 Vehicle Entry Workflow inside an ACID transaction:
+ * 1) Normalizes & validates the registration plate and active vehicle category;
+ * 2) Enforces the single-active-stay Poka-Yoke (`existingActive` + unique `activeVehicleId`);
+ * 3) Claims a compatible bay via atomic compare-and-swap (`updateMany where status AVAILABLE`);
+ * 4) Mints a tamper-evident HMAC-SHA256 QR pass, `ParkingSession`, `Ticket`, and `SlotStatusHistory`.
+ */
 export async function processVehicleEntry(input: EntryInput) {
   const regNo = normalizeVehicleNumber(input.registrationNumber);
   if (!isValidVehicleNumber(regNo)) {
@@ -515,6 +522,11 @@ export async function generateOrUpdateBillForSession(params: {
   return bill;
 }
 
+/**
+ * Executes idempotent payment settlement (`collectPayment`):
+ * Deduplicates retried submissions by unique `idempotencyKey`, routes digital methods through
+ * `getPaymentProvider` (explicit test mode unless live keys exist), and issues a sequential `Receipt`.
+ */
 export async function collectPayment(params: {
   billId: string;
   paymentMethodCode: string;
@@ -653,6 +665,12 @@ export async function collectPayment(params: {
   return { payment: result, deduplicated: false };
 }
 
+/**
+ * Executes the M03 Exit Authorization & Bay Release Workflow:
+ * Rejects already-closed tickets (`CLOSED`/`EXCEPTION_CLOSED`), enforces the unpaid-exit gate
+ * hold (`402` unless `PAID`, `WAIVED`, covered by active `Permit`, or Supervisor-approved exception),
+ * releases `activeVehicleId`/`activeSlotId`, marks the ticket `USED`/`LOST`, and frees the bay.
+ */
 export async function authorizeVehicleExit(params: {
   sessionId: string;
   gateId?: string;
