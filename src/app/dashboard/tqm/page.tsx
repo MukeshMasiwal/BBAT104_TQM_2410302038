@@ -10,10 +10,11 @@ export default async function TqmPage() {
   if (!hasPermission(user.roles, "TQM_QUALITY", "view")) redirect("/dashboard");
 
   const canCreate = hasPermission(user.roles, "TQM_QUALITY", "create");
+  const canEdit = hasPermission(user.roles, "TQM_QUALITY", "edit");
 
   return (
     <DashboardShell user={user} title="TQM Quality Management & KPIs">
-      <TqmClient canCreate={canCreate} />
+      <TqmClient canCreate={canCreate} canEdit={canEdit} />
     </DashboardShell>
   );
 }
