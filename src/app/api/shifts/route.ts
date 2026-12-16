@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const assignShiftSchema = z.object({
   staffId: z.string().uuid(),
@@ -20,9 +21,13 @@ const closeShiftSchema = z.object({
 
 export async function GET() {
   try {
-    await requirePermission("M06_STAFF", "view");
+    const user = await requirePermission("M06_STAFF", "view");
+    const scope = await getUserScopeContext(user);
+    const where = scope.locationIds ? { staff: { locationId: { in: scope.locationIds } } } : {};
+
     const [assignments, shifts] = await Promise.all([
       prisma.shiftAssignment.findMany({
+        where,
         include: {
           staff: { include: { user: { select: { name: true, email: true } } } },
           shift: true,
@@ -42,8 +47,14 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M06_STAFF", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = assignShiftSchema.parse(body);
+
+    const targetStaff = await prisma.staff.findUnique({ where: { id: data.staffId } });
+    if (targetStaff?.locationId) {
+      assertLocationAccess(scope, targetStaff.locationId);
+    }
 
     const assignment = await prisma.shiftAssignment.create({
       data: {
@@ -75,6 +86,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M06_STAFF", "edit");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = closeShiftSchema.parse(body);
 
@@ -84,6 +96,9 @@ export async function PATCH(request: Request) {
     });
     if (!existing) {
       return NextResponse.json({ error: "Shift assignment not found" }, { status: 404 });
+    }
+    if (existing.staff.locationId) {
+      assertLocationAccess(scope, existing.staff.locationId);
     }
 
     // Calculate cash collected by this user today

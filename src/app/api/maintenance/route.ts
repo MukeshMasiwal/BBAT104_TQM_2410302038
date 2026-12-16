@@ -7,6 +7,7 @@ import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const reportFaultSchema = z.object({
   assetId: z.string().uuid(),
@@ -23,13 +24,18 @@ const updateWorkOrderSchema = z.object({
 
 export async function GET() {
   try {
-    await requirePermission("M07_MAINTENANCE", "view");
+    const user = await requirePermission("M07_MAINTENANCE", "view");
+    const scope = await getUserScopeContext(user);
+    const locFilter = scope.locationIds ? { locationId: { in: scope.locationIds } } : {};
+
     const [assets, workOrders, vendors, inspections] = await Promise.all([
       prisma.asset.findMany({
+        where: locFilter,
         include: { location: true, slot: true, vendor: true },
         orderBy: { assetCode: "asc" },
       }),
       prisma.workOrder.findMany({
+        where: scope.locationIds ? { request: { asset: locFilter } } : {},
         include: { request: { include: { asset: { include: { slot: true } } } } },
         orderBy: { createdAt: "desc" },
         take: 50,
@@ -47,6 +53,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M07_MAINTENANCE", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = reportFaultSchema.parse(body);
 
@@ -55,6 +62,7 @@ export async function POST(request: Request) {
       include: { slot: true },
     });
     if (!asset) throw new DomainError("Asset not found", "ASSET_NOT_FOUND", 404);
+    assertLocationAccess(scope, asset.locationId);
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.asset.update({
@@ -121,6 +129,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M07_MAINTENANCE", "edit");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = updateWorkOrderSchema.parse(body);
 
@@ -129,6 +138,7 @@ export async function PATCH(request: Request) {
       include: { request: { include: { asset: { include: { slot: true } } } } },
     });
     if (!wo) throw new DomainError("Work order not found", "WO_NOT_FOUND", 404);
+    assertLocationAccess(scope, wo.request.asset.locationId);
 
     if (data.status === "COMPLETED" && data.verifyReopen) {
       const canVerify = user.roles.some((r) =>

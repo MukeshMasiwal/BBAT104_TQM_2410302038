@@ -5,6 +5,7 @@ import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const createPermitSchema = z.object({
   permitTypeId: z.string().uuid(),
@@ -15,9 +16,13 @@ const createPermitSchema = z.object({
 
 export async function GET() {
   try {
-    await requirePermission("M04_RESERVATIONS", "view");
+    const user = await requirePermission("M04_RESERVATIONS", "view");
+    const scope = await getUserScopeContext(user);
+    const locFilter = scope.locationIds ? { locationId: { in: scope.locationIds } } : {};
+
     const [items, permitTypes] = await Promise.all([
       prisma.permit.findMany({
+        where: locFilter,
         include: {
           permitType: true,
           customer: true,
@@ -38,8 +43,11 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = createPermitSchema.parse(body);
+
+    assertLocationAccess(scope, data.locationId);
 
     const permitType = await prisma.permitType.findUnique({ where: { id: data.permitTypeId } });
     if (!permitType) {

@@ -6,6 +6,7 @@ import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const createReservationSchema = z.object({
   customerId: z.string().uuid(),
@@ -24,14 +25,27 @@ const updateReservationSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    await requirePermission("M04_RESERVATIONS", "view");
+    const user = await requirePermission("M04_RESERVATIONS", "view");
+    const scope = await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status") || "";
+    const locationId = searchParams.get("locationId");
 
-    // Auto-expire past confirmed reservations
+    if (locationId) {
+      assertLocationAccess(scope, locationId);
+    }
+
+    const locFilter = locationId
+      ? { locationId }
+      : scope.locationIds
+        ? { locationId: { in: scope.locationIds } }
+        : {};
+
+    // Auto-expire past confirmed reservations within scope
     const now = new Date();
     await prisma.reservation.updateMany({
       where: {
+        ...locFilter,
         status: "CONFIRMED",
         endTime: { lt: now },
       },
@@ -39,7 +53,10 @@ export async function GET(request: Request) {
     });
 
     const items = await prisma.reservation.findMany({
-      where: status ? { status: status as never } : {},
+      where: {
+        ...locFilter,
+        ...(status ? { status: status as never } : {}),
+      },
       include: {
         customer: true,
         vehicle: { include: { category: true } },
@@ -59,8 +76,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = createReservationSchema.parse(body);
+
+    assertLocationAccess(scope, data.locationId);
 
     const start = new Date(data.startTime);
     const end = new Date(data.endTime);
@@ -151,8 +171,15 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "edit");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = updateReservationSchema.parse(body);
+
+    const existing = await prisma.reservation.findUnique({ where: { id: data.id } });
+    if (!existing) {
+      throw new DomainError("Reservation not found", "RESERVATION_NOT_FOUND", 404);
+    }
+    assertLocationAccess(scope, existing.locationId);
 
     const updated = await prisma.reservation.update({
       where: { id: data.id },

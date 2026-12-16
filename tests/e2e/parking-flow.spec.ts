@@ -28,6 +28,23 @@ test.describe("ParkFlow TQM End-to-End Critical Flows", () => {
     await page.getByRole("button", { name: /Authorize Entry/i }).click();
     await expect(page.getByText(/already has an active parking session/i)).toBeVisible({ timeout: 25000 });
 
+    // Hand off to Exit Operator for settlement & exit
+    await page.getByTestId("header-logout-btn").click();
+    await expect(page).toHaveURL(/\/login/);
+
+    await page.getByText("Exit Operator", { exact: true }).click();
+    await page.getByRole("button", { name: "Sign In" }).click();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
+    await page.getByRole("link", { name: "Entry & Exit (QR)" }).click();
+    await page.getByRole("button", { name: /Exit Verification & Settlement/i }).click();
+    await page.getByPlaceholder(/Scan QR payload/i).fill(testPlate);
+    await page.getByRole("button", { name: /Lookup Session/i }).click();
+    await expect(page.getByText(/Session & Duration Details/i)).toBeVisible({ timeout: 15000 });
+    await page.getByRole("button", { name: /Generate Bill/i }).click();
+    await expect(page.getByText("PAID", { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.getByRole("button", { name: /Authorize Exit & Release Slot/i }).click();
+    await expect(page.getByText(/is now AVAILABLE/i)).toBeVisible({ timeout: 15000 });
+
     // Logout works
     await page.getByTestId("header-logout-btn").click();
     await expect(page).toHaveURL(/\/login/);

@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/utils";
 import { hasPermission, ROLE_LABELS } from "@/lib/rbac";
+import { getUserScopeContext } from "@/lib/scope";
 import {
   CarFront,
   ParkingSquare,
@@ -22,6 +23,12 @@ export default async function DashboardOverviewPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
 
+  const scope = await getUserScopeContext(user);
+  const slotFilter = scope.locationIds ? { zone: { floor: { locationId: { in: scope.locationIds } } } } : {};
+  const sessionFilter = scope.locationIds ? { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } : {};
+  const paymentFilter = scope.locationIds ? { bill: { session: sessionFilter } } : {};
+  const assetFilter = scope.locationIds ? { locationId: { in: scope.locationIds } } : {};
+
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
 
@@ -35,17 +42,18 @@ export default async function DashboardOverviewPage() {
     pendingRefunds,
     recentSessions,
   ] = await Promise.all([
-    prisma.parkingSlot.groupBy({ by: ["status"], _count: { id: true } }),
-    prisma.parkingSession.count({ where: { status: { in: ["ACTIVE", "PAYMENT_PENDING", "PAID"] } } }),
-    prisma.parkingSession.count({ where: { entryTime: { gte: startOfToday } } }),
+    prisma.parkingSlot.groupBy({ by: ["status"], where: slotFilter, _count: { id: true } }),
+    prisma.parkingSession.count({ where: { ...sessionFilter, status: { in: ["ACTIVE", "PAYMENT_PENDING", "PAID"] } } }),
+    prisma.parkingSession.count({ where: { ...sessionFilter, entryTime: { gte: startOfToday } } }),
     prisma.payment.aggregate({
-      where: { status: "SUCCESS", createdAt: { gte: startOfToday } },
+      where: { ...paymentFilter, status: "SUCCESS", createdAt: { gte: startOfToday } },
       _sum: { amount: true },
     }),
     prisma.complaint.count({ where: { status: { in: ["OPEN", "ASSIGNED", "IN_PROGRESS", "ESCALATED"] } } }),
-    prisma.asset.count({ where: { status: { in: ["FAULTY", "UNDER_MAINTENANCE"] } } }),
-    prisma.refund.count({ where: { status: "REQUESTED" } }),
+    prisma.asset.count({ where: { ...assetFilter, status: { in: ["FAULTY", "UNDER_MAINTENANCE"] } } }),
+    prisma.refund.count({ where: { ...(scope.locationIds ? { payment: paymentFilter } : {}), status: "REQUESTED" } }),
     prisma.parkingSession.findMany({
+      where: sessionFilter,
       include: {
         vehicle: { include: { category: true } },
         slot: true,

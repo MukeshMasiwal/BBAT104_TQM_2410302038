@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { DomainError } from "@/lib/parking-service";
+import { assertZoneAccess, getUserScopeContext } from "@/lib/scope";
 
 const updateSlotSchema = z.object({
   slotId: z.string().uuid(),
@@ -16,16 +17,18 @@ const updateSlotSchema = z.object({
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M02_FACILITY", "edit");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = updateSlotSchema.parse(body);
 
     const slot = await prisma.parkingSlot.findUnique({
       where: { id: data.slotId },
-      include: { activeSession: true },
+      include: { activeSession: true, zone: { include: { floor: true } } },
     });
     if (!slot) {
       throw new DomainError("Slot not found", "SLOT_NOT_FOUND", 404);
     }
+    assertZoneAccess(scope, slot.zoneId, slot.zone.floor.locationId);
 
     if (slot.activeSession && data.status !== "OCCUPIED") {
       throw new DomainError(

@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
+import { getUserScopeContext } from "@/lib/scope";
 
 export async function GET(request: Request) {
   try {
-    await requirePermission("M03_ENTRY_EXIT", "view");
+    const user = await requirePermission("M03_ENTRY_EXIT", "view");
+    const scope = await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q")?.trim() || "";
     const status = searchParams.get("status")?.trim() || "";
@@ -13,6 +15,9 @@ export async function GET(request: Request) {
     const pageSize = Math.min(50, Math.max(1, Number(searchParams.get("pageSize") || 20)));
 
     const where = {
+      ...(scope.locationIds
+        ? { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } }
+        : {}),
       ...(status ? { status: status as never } : {}),
       ...(q
         ? {

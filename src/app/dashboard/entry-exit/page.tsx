@@ -4,16 +4,21 @@ import { hasPermission } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { EntryExitClient } from "@/components/modules/entry-exit-client";
+import { getUserScopeContext } from "@/lib/scope";
 
 export default async function EntryExitPage() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
   if (!hasPermission(user.roles, "M03_ENTRY_EXIT", "view")) redirect("/dashboard");
 
+  const scope = await getUserScopeContext(user);
+  const locFilter = scope.locationIds ? { id: { in: scope.locationIds } } : {};
+  const gateFilter = scope.locationIds ? { locationId: { in: scope.locationIds } } : {};
+
   const [locations, vehicleCategories, gates, paymentMethods] = await Promise.all([
-    prisma.parkingLocation.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
+    prisma.parkingLocation.findMany({ where: { isActive: true, ...locFilter }, orderBy: { name: "asc" } }),
     prisma.vehicleCategory.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
-    prisma.gate.findMany({ where: { isActive: true }, orderBy: { code: "asc" } }),
+    prisma.gate.findMany({ where: { isActive: true, ...gateFilter }, orderBy: { code: "asc" } }),
     prisma.paymentMethod.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
   ]);
 

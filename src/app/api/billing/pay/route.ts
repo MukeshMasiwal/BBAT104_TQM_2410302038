@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { collectPayment } from "@/lib/parking-service";
 import { prisma } from "@/lib/prisma";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const paySchema = z.object({
   billId: z.string().uuid(),
@@ -14,13 +15,19 @@ const paySchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    await requirePermission("M05_BILLING", "view");
+    const user = await requirePermission("M05_BILLING", "view");
+    const scope = await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, Number(searchParams.get("page") || 1));
     const pageSize = Math.min(50, Math.max(1, Number(searchParams.get("pageSize") || 20)));
 
+    const where = scope.locationIds
+      ? { bill: { session: { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } } }
+      : {};
+
     const [items, total, methods] = await Promise.all([
       prisma.payment.findMany({
+        where,
         include: {
           bill: { include: { session: { include: { vehicle: true } } } },
           paymentMethod: true,
@@ -31,7 +38,7 @@ export async function GET(request: Request) {
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      prisma.payment.count(),
+      prisma.payment.count({ where }),
       prisma.paymentMethod.findMany({ where: { isActive: true } }),
     ]);
 
@@ -44,8 +51,17 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = paySchema.parse(body);
+
+    const billLoc = await prisma.bill.findUnique({
+      where: { id: data.billId },
+      select: { session: { select: { slot: { select: { zone: { select: { floor: { select: { locationId: true } } } } } } } } },
+    });
+    if (billLoc) {
+      assertLocationAccess(scope, billLoc.session.slot.zone.floor.locationId);
+    }
 
     const result = await collectPayment({
       ...data,

@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { processVehicleEntry } from "@/lib/parking-service";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const entrySchema = z.object({
   registrationNumber: z.string().min(4, "Registration number is required"),
@@ -20,8 +21,11 @@ const entrySchema = z.object({
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M03_ENTRY_EXIT", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = entrySchema.parse(body);
+
+    assertLocationAccess(scope, data.locationId);
 
     const result = await processVehicleEntry({
       ...data,

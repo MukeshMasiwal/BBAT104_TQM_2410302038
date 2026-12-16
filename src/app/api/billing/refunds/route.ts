@@ -6,6 +6,7 @@ import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const requestRefundSchema = z.object({
   paymentId: z.string().uuid(),
@@ -21,8 +22,14 @@ const reviewRefundSchema = z.object({
 
 export async function GET() {
   try {
-    await requirePermission("M05_BILLING", "view");
+    const user = await requirePermission("M05_BILLING", "view");
+    const scope = await getUserScopeContext(user);
+    const where = scope.locationIds
+      ? { payment: { bill: { session: { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } } } }
+      : {};
+
     const refunds = await prisma.refund.findMany({
+      where,
       include: {
         payment: {
           include: {
@@ -43,16 +50,21 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "create");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = requestRefundSchema.parse(body);
 
     const payment = await prisma.payment.findUnique({
       where: { id: data.paymentId },
-      include: { refunds: true },
+      include: {
+        refunds: true,
+        bill: { include: { session: { include: { slot: { include: { zone: { include: { floor: true } } } } } } } },
+      },
     });
     if (!payment || payment.status !== "SUCCESS") {
       throw new DomainError("Only successful payments can be refunded", "INVALID_PAYMENT", 400);
     }
+    assertLocationAccess(scope, payment.bill.session.slot.zone.floor.locationId);
 
     const alreadyRefunded = payment.refunds
       .filter((r) => r.status !== "REJECTED")
@@ -110,16 +122,24 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "approve");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = reviewRefundSchema.parse(body);
 
     const refund = await prisma.refund.findUnique({
       where: { id: data.refundId },
-      include: { payment: { include: { bill: true } } },
+      include: {
+        payment: {
+          include: {
+            bill: { include: { session: { include: { slot: { include: { zone: { include: { floor: true } } } } } } } },
+          },
+        },
+      },
     });
     if (!refund || refund.status !== "REQUESTED") {
       throw new DomainError("Refund request not found or already processed", "INVALID_REFUND", 400);
     }
+    assertLocationAccess(scope, refund.payment.bill.session.slot.zone.floor.locationId);
 
     // Maker-checker control: requester cannot approve their own refund
     if (refund.requestedBy === user.id) {

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
+import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const createRateSchema = z.object({
   locationId: z.string().uuid(),
@@ -18,8 +19,10 @@ const createRateSchema = z.object({
 
 export async function GET() {
   try {
-    await requirePermission("M05_BILLING", "view");
+    const user = await requirePermission("M05_BILLING", "view");
+    const scope = await getUserScopeContext(user);
     const rates = await prisma.ratePlan.findMany({
+      where: scope.locationIds ? { locationId: { in: scope.locationIds } } : {},
       include: { location: true, vehicleCategory: true },
       orderBy: [{ isActive: "desc" }, { effectiveFrom: "desc" }],
     });
@@ -32,8 +35,11 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "approve");
+    const scope = await getUserScopeContext(user);
     const body = await request.json();
     const data = createRateSchema.parse(body);
+
+    assertLocationAccess(scope, data.locationId);
 
     const ratePlan = await prisma.$transaction(async (tx) => {
       await tx.ratePlan.updateMany({

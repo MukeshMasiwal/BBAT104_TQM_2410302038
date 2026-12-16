@@ -73,11 +73,11 @@ export async function GET(request: Request) {
         },
         _sum: { amount: true },
       }),
-      prisma.bill.count({ where: { status: { in: ["ISSUED", "PARTIALLY_PAID"] } } }),
-      prisma.refund.count({ where: { status: "REQUESTED" } }),
+      prisma.bill.count({ where: { ... (targetLocIds ? { session: sessionFilter } : {}), status: { in: ["ISSUED", "PARTIALLY_PAID"] } } }),
+      prisma.refund.count({ where: { ... (targetLocIds ? { payment: paymentScopeFilter } : {}), status: "REQUESTED" } }),
       prisma.vehicle.groupBy({ by: ["categoryId"], _count: { id: true } }),
       prisma.payment.findMany({
-        where: { status: "SUCCESS" },
+        where: { ...paymentScopeFilter, status: "SUCCESS" },
         include: {
           paymentMethod: true,
           bill: { include: { session: { include: { vehicle: true } } } },
@@ -85,7 +85,11 @@ export async function GET(request: Request) {
         orderBy: { createdAt: "desc" },
         take: 30,
       }),
-      prisma.reservation.groupBy({ by: ["status"], _count: { id: true } }),
+      prisma.reservation.groupBy({
+        by: ["status"],
+        where: targetLocIds ? { locationId: { in: targetLocIds } } : {},
+        _count: { id: true },
+      }),
     ]);
 
     const categories = await prisma.vehicleCategory.findMany();
