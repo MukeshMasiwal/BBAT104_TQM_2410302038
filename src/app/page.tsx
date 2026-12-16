@@ -112,6 +112,7 @@ export default async function HomePage() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs text-slate-500">
+                    <th className="pb-2 font-medium">Location</th>
                     <th className="pb-2 font-medium">Vehicle Type</th>
                     <th className="pb-2 font-medium">Grace</th>
                     <th className="pb-2 font-medium">Hourly</th>
@@ -121,6 +122,7 @@ export default async function HomePage() {
                 <tbody className="divide-y divide-slate-100">
                   {rates.map((r) => (
                     <tr key={r.id}>
+                      <td className="py-2.5 text-xs font-mono text-slate-500">{r.location.code}</td>
                       <td className="py-2.5 font-medium text-slate-800">{r.vehicleCategory.name}</td>
                       <td className="py-2.5 text-slate-600">{r.graceMinutes}m</td>
                       <td className="py-2.5 text-slate-800">{formatCurrency(Number(r.hourlyRate))}</td>
@@ -129,7 +131,7 @@ export default async function HomePage() {
                   ))}
                   {rates.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="py-4 text-center text-slate-500">
+                      <td colSpan={5} className="py-4 text-center text-slate-500">
                         Tariff plans not configured yet.
                       </td>
                     </tr>
@@ -140,6 +142,21 @@ export default async function HomePage() {
           </div>
         </section>
       </main>
+
+      <footer className="border-t border-slate-200 bg-white py-4 px-4 sm:px-6">
+        <div className="mx-auto max-w-6xl flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            ParkFlow TQM · BBAT104 Project (2026–27) · Quality Goal Q10: Improve Documentation · Student: Mukesh Chandra (2410302038)
+          </span>
+          <div className="flex items-center gap-4">
+            <Link href="/login" className="text-blue-600 hover:underline font-medium">
+              Role Sign In &amp; Permission Matrix
+            </Link>
+            <span className="text-slate-300">|</span>
+            <span>Help &amp; About available after Sign In</span>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
