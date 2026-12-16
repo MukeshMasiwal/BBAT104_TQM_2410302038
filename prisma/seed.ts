@@ -5,6 +5,9 @@ import crypto from "crypto";
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_PROD_SEED !== "true") {
+    throw new Error("Refusing to run seed in production without ALLOW_PROD_SEED=true");
+  }
   console.log("Seeding ParkFlow TQM database...");
 
   // 1. Roles

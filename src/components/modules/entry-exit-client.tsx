@@ -6,7 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency, formatDuration } from "@/lib/utils";
-import { QrCode, Search, Printer, CheckCircle2, AlertCircle, LogIn, LogOut } from "lucide-react";
+import { QrCameraScanner } from "@/components/modules/qr-camera-scanner";
+import { QrCode, Search, Printer, CheckCircle2, AlertCircle, LogIn, LogOut, Camera } from "lucide-react";
 
 interface Props {
   locations: { id: string; name: string; code: string }[];
@@ -49,6 +50,7 @@ export function EntryExitClient({
 
   // Exit state
   const [lookupQuery, setLookupQuery] = useState("");
+  const [showScanner, setShowScanner] = useState(false);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [exitError, setExitError] = useState("");
   const [exitSuccess, setExitSuccess] = useState("");
@@ -421,10 +423,27 @@ export function EntryExitClient({
                   placeholder="Scan QR payload, enter Ticket Code (TKT-...) or Vehicle No (DL01AB1234)"
                   className="flex-1"
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowScanner((prev) => !prev)}
+                >
+                  <Camera className="h-4 w-4" /> {showScanner ? "Hide Camera" : "Scan QR"}
+                </Button>
                 <Button type="submit" disabled={lookupLoading}>
                   <Search className="h-4 w-4" /> {lookupLoading ? "Searching..." : "Lookup Session"}
                 </Button>
               </form>
+
+              {showScanner && (
+                <QrCameraScanner
+                  onScanSuccess={(decoded) => {
+                    setLookupQuery(decoded);
+                    setShowScanner(false);
+                  }}
+                  onClose={() => setShowScanner(false)}
+                />
+              )}
 
               {exitError && (
                 <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
