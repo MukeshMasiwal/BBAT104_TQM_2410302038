@@ -57,6 +57,12 @@ const ALL_ACTIONS: ActionType[] = [
   "access_audit",
 ];
 
+/**
+ * Canonical 14-role least-privilege RBAC matrix enforcing TQM governance & separation of duties.
+ * - Multi-level admins (`SUPER_ADMIN` global vs `AREA_SUPER_ADMIN` zone/location-scoped) are
+ *   further constrained by `src/lib/scope.ts` (`getUserScopeContext`).
+ * - Financial maker-checker rules disallow self-approval even when a role carries `approve`.
+ */
 export const PERMISSION_MATRIX: RolePermissionMap = {
   SUPER_ADMIN: {
     M01_CUSTOMERS: ALL_ACTIONS,
@@ -186,6 +192,10 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   },
 };
 
+/**
+ * Evaluates whether the union of a user's assigned roles grants `action` on `module`.
+ * Uses deny-by-default semantics: unlisted modules or actions return `false`.
+ */
 export function hasPermission(
   roles: RoleCode[],
   module: ModuleCode,

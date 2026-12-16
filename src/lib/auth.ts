@@ -6,6 +6,10 @@ import { RoleCode } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ActionType, hasPermission, ModuleCode } from "./rbac";
 
+/**
+ * Session duration (12 hours) matched across both JWT expiration and PostgreSQL `LoginSession.expiresAt`.
+ * Revoking a `LoginSession` row immediately invalidates the cookie even before JWT expiry.
+ */
 const SESSION_COOKIE_NAME = "pms_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 
@@ -34,6 +38,10 @@ function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
+/**
+ * Mints a signed HS256 JWT (`jti` bound to a persisted `LoginSession` record) and stores
+ * only its SHA-256 hash in PostgreSQL so logout/admin revocation works instantaneously across nodes.
+ */
 export async function createSessionForUser(
   userId: string,
   ipAddress?: string | null,
@@ -76,6 +84,11 @@ export async function createSessionForUser(
   return token;
 }
 
+/**
+ * Validates the HTTP-only `pms_session` cookie against both cryptographic signature AND live
+ * database state (`revokedAt === null`, unexpired `expiresAt`, and active user flag).
+ * Fails closed (`null`) on any mismatch so suspended/revoked sessions lose access immediately.
+ */
 export async function getSessionUser(): Promise<SessionUser | null> {
   try {
     const cookieStore = await cookies();
@@ -160,6 +173,10 @@ export async function requireAuth(): Promise<SessionUser> {
   return user;
 }
 
+/**
+ * Server-side authorization guard invoked by API Route Handlers and Server Components.
+ * Never rely on hidden UI navigation alone — throws 401/403 `AuthorizationError` if unauthorized.
+ */
 export async function requirePermission(
   module: ModuleCode,
   action: ActionType
