@@ -9,7 +9,7 @@ export default async function HelpPage() {
 
   return (
     <DashboardShell user={user} title="Help Center, User Guide & FAQ">
-      <HelpClient />
+      <HelpClient userRoles={user.roles} />
     </DashboardShell>
   );
 }
