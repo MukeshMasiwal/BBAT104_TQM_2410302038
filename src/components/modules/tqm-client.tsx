@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { TqmToolsPanel } from "@/components/modules/tqm-tools-panel";
 
 export function TqmClient({
   canCreate,
@@ -372,6 +373,8 @@ export function TqmClient({
           </div>
         </CardContent>
       </Card>
+
+      <TqmToolsPanel />
     </div>
   );
 }
