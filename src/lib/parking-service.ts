@@ -24,6 +24,7 @@ export interface EntryInput {
   locationId: string;
   gateId?: string;
   preferredSlotId?: string;
+  reservationId?: string;
   operatorId: string;
   operatorEmail: string;
   isException?: boolean;
@@ -111,15 +112,25 @@ export async function processVehicleEntry(input: EntryInput) {
         validTo: { gte: now },
       },
     }),
-    prisma.reservation.findFirst({
-      where: {
-        vehicleId: vehicle.id,
-        locationId: input.locationId,
-        status: "CONFIRMED",
-        startTime: { lte: new Date(now.getTime() + 60 * 60 * 1000) },
-        endTime: { gte: now },
-      },
-    }),
+    input.reservationId
+      ? prisma.reservation.findFirst({
+          where: {
+            id: input.reservationId,
+            vehicleId: vehicle.id,
+            locationId: input.locationId,
+            status: "CONFIRMED",
+            endTime: { gte: now },
+          },
+        })
+      : prisma.reservation.findFirst({
+          where: {
+            vehicleId: vehicle.id,
+            locationId: input.locationId,
+            status: "CONFIRMED",
+            startTime: { lte: new Date(now.getTime() + 60 * 60 * 1000) },
+            endTime: { gte: now },
+          },
+        }),
   ]);
 
   if (existingActive) {

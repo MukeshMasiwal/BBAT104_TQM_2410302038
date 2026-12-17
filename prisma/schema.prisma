@@ -649,6 +649,7 @@ model OfflineEvent {
 model Reservation {
   id              String            @id @default(uuid())
   reservationCode String            @unique
+  qrToken         String?           @unique
   customerId      String
   vehicleId       String
   locationId      String

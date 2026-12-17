@@ -8,6 +8,13 @@ import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 import { isCustomerOnly } from "@/lib/rbac";
+import {
+  buildReservationQrPayload,
+  generateReservationQrDataUrl,
+  generateReservationQrToken,
+  getReservationTicketEligibility,
+  RESERVATION_ARRIVAL_INSTRUCTIONS,
+} from "@/lib/reservation-qr";
 
 const createReservationSchema = z.object({
   customerId: z.string().uuid().optional(),
@@ -89,7 +96,19 @@ export async function GET(request: Request) {
       take: 50,
     });
 
-    return NextResponse.json({ items });
+    // Expose eligibility metadata without leaking raw qrToken in list responses
+    const enrichedItems = items.map((item) => {
+      const { qrToken: _hiddenToken, ...safeItem } = item;
+      void _hiddenToken;
+      const eligibility = getReservationTicketEligibility(item, now);
+      return {
+        ...safeItem,
+        ticketEligible: eligibility.eligible,
+        ticketUnavailableReason: eligibility.reason ?? null,
+      };
+    });
+
+    return NextResponse.json({ items: enrichedItems });
   } catch (err) {
     return handleApiError(err);
   }
@@ -118,6 +137,9 @@ export async function POST(request: Request) {
     const end = new Date(data.endTime);
     if (end <= start) {
       throw new DomainError("End time must be after start time", "INVALID_WINDOW", 400);
+    }
+    if (end <= new Date()) {
+      throw new DomainError("Reservation end time must be in the future", "INVALID_WINDOW", 400);
     }
 
     const vehicle = await prisma.vehicle.findUnique({ where: { id: data.vehicleId } });
@@ -201,9 +223,11 @@ export async function POST(request: Request) {
       }
     }
 
+    const qrToken = generateReservationQrToken();
     const reservation = await prisma.reservation.create({
       data: {
         reservationCode: generateCode("RES"),
+        qrToken,
         customerId: resolvedCustomerId,
         vehicleId: data.vehicleId,
         locationId: data.locationId,
@@ -213,8 +237,16 @@ export async function POST(request: Request) {
         status: "CONFIRMED",
         notes: data.notes || null,
       },
-      include: { customer: true, vehicle: true, location: true, slot: true },
+      include: {
+        customer: true,
+        vehicle: { include: { category: true } },
+        location: true,
+        slot: true,
+      },
     });
+
+    const qrPayload = buildReservationQrPayload(qrToken);
+    const qrDataUrl = await generateReservationQrDataUrl(qrPayload);
 
     await recordAuditLog({
       actorId: user.id,
@@ -227,7 +259,36 @@ export async function POST(request: Request) {
       details: { reservationCode: reservation.reservationCode, startTime: start, endTime: end },
     });
 
-    return NextResponse.json({ reservation }, { status: 201 });
+    const { qrToken: _omitted, ...safeReservation } = reservation;
+    void _omitted;
+
+    return NextResponse.json(
+      {
+        reservation: {
+          ...safeReservation,
+          ticketEligible: true,
+          ticketUnavailableReason: null,
+        },
+        ticket: {
+          id: reservation.id,
+          reservationCode: reservation.reservationCode,
+          status: reservation.status,
+          customerName: reservation.customer.fullName,
+          vehicleRegistrationNumber: reservation.vehicle.registrationNumber,
+          vehicleCategoryName: reservation.vehicle.category.name,
+          locationName: reservation.location.name,
+          locationCode: reservation.location.code,
+          locationAddress: reservation.location.address,
+          slotNumber: reservation.slot?.slotNumber ?? null,
+          startTime: reservation.startTime.toISOString(),
+          endTime: reservation.endTime.toISOString(),
+          qrPayload,
+          qrDataUrl,
+          instructions: RESERVATION_ARRIVAL_INSTRUCTIONS,
+        },
+      },
+      { status: 201 }
+    );
   } catch (err) {
     return handleApiError(err);
   }

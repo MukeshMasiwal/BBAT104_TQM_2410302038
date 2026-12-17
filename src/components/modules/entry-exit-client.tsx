@@ -75,6 +75,27 @@ export function EntryExitClient({
   const [exceptionReason, setExceptionReason] = useState("");
   const [exitBusy, setExitBusy] = useState(false);
 
+  // Reservation QR verification state (Cashier gate check-in)
+  const [resQrInput, setResQrInput] = useState("");
+  const [showResScanner, setShowResScanner] = useState(false);
+  const [resVerifyLoading, setResVerifyLoading] = useState(false);
+  const [resVerifyError, setResVerifyError] = useState("");
+  const [verifiedReservation, setVerifiedReservation] = useState<{
+    id: string;
+    reservationCode: string;
+    status: string;
+    customerName: string;
+    vehicleRegistrationNumber: string;
+    vehicleCategoryId: string;
+    vehicleCategoryName: string;
+    locationId: string;
+    locationName: string;
+    locationCode: string;
+    slotNumber: string | null;
+    startTime: string;
+    endTime: string;
+  } | null>(null);
+
   // Active sessions list
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [sessions, setSessions] = useState<any[]>([]);
@@ -98,6 +119,66 @@ export function EntryExitClient({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
+
+  async function handleVerifyReservationQr(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setResVerifyError("");
+    setVerifiedReservation(null);
+    if (!resQrInput.trim()) {
+      setResVerifyError("Scan or paste a customer reservation QR code first.");
+      return;
+    }
+    setResVerifyLoading(true);
+    try {
+      const res = await fetch("/api/reservations/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ qrPayload: resQrInput.trim(), checkIn: false }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setResVerifyError(d.error || "Reservation QR verification failed");
+        return;
+      }
+      setVerifiedReservation(d.reservation);
+    } finally {
+      setResVerifyLoading(false);
+    }
+  }
+
+  async function handleCheckInReservation() {
+    if (!verifiedReservation) return;
+    setResVerifyError("");
+    setEntryError("");
+    setIssuedTicket(null);
+    setResVerifyLoading(true);
+    try {
+      const matchingGate = gates.find(
+        (g) =>
+          g.locationId === verifiedReservation.locationId &&
+          (g.type === "ENTRY" || g.type === "BIDIRECTIONAL")
+      );
+      const res = await fetch("/api/reservations/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          qrPayload: resQrInput.trim(),
+          gateId: matchingGate?.id,
+          checkIn: true,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setResVerifyError(d.error || "Reservation check-in failed");
+        return;
+      }
+      setIssuedTicket(d);
+      setVerifiedReservation(null);
+      setResQrInput("");
+    } finally {
+      setResVerifyLoading(false);
+    }
+  }
 
   async function handleEntrySubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -286,7 +367,84 @@ export function EntryExitClient({
       </div>
 
       {tab === "entry" && (
-        <div className="grid gap-6 lg:grid-cols-2 print:block">
+        <div className="space-y-6">
+          {/* Customer Reservation QR Verification Panel */}
+          <Card className="no-print">
+            <CardHeader>
+              <CardTitle>Verify Customer Reservation QR Pass</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <form onSubmit={handleVerifyReservationQr} className="flex flex-col sm:flex-row gap-2.5">
+                <Input
+                  value={resQrInput}
+                  onChange={(e) => setResQrInput(e.target.value)}
+                  placeholder="Scan or paste Reservation QR token (PF-RES-V1:...)"
+                  className="flex-1 font-mono text-xs"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowResScanner((prev) => !prev)}
+                >
+                  <Camera className="h-4 w-4" /> {showResScanner ? "Hide Camera" : "Scan QR"}
+                </Button>
+                <Button type="submit" disabled={resVerifyLoading} data-testid="verify-res-qr-btn">
+                  <Search className="h-4 w-4" />{" "}
+                  {resVerifyLoading ? "Verifying..." : "Verify Reservation QR"}
+                </Button>
+              </form>
+
+              {showResScanner && (
+                <QrCameraScanner
+                  onScanSuccess={(decoded) => {
+                    setResQrInput(decoded);
+                    setShowResScanner(false);
+                  }}
+                  onClose={() => setShowResScanner(false)}
+                />
+              )}
+
+              {resVerifyError && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{resVerifyError}</span>
+                </div>
+              )}
+
+              {verifiedReservation && (
+                <div
+                  data-testid="verified-reservation-card"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1 text-emerald-950">
+                    <div className="font-semibold flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <span>
+                        Valid Booking {verifiedReservation.reservationCode} —{" "}
+                        {verifiedReservation.customerName}
+                      </span>
+                    </div>
+                    <div>
+                      Vehicle: <strong className="font-mono">{verifiedReservation.vehicleRegistrationNumber}</strong>{" "}
+                      ({verifiedReservation.vehicleCategoryName}) · Facility:{" "}
+                      <strong>{verifiedReservation.locationName}</strong> ({verifiedReservation.locationCode})
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={resVerifyLoading}
+                    data-testid="checkin-res-qr-btn"
+                    onClick={handleCheckInReservation}
+                  >
+                    Check In &amp; Issue Gate Ticket
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="grid gap-6 lg:grid-cols-2 print:block">
           <Card className="no-print">
             <CardHeader>
               <CardTitle>Register Vehicle Entry</CardTitle>
@@ -513,6 +671,7 @@ export function EntryExitClient({
               )}
             </CardContent>
           </Card>
+          </div>
         </div>
       )}
 
