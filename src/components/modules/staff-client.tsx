@@ -22,10 +22,10 @@ export function StaffClient({
   const [assignments, setAssignments] = useState<any[]>([]);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("Staff@123");
-  const [roleCode, setRoleCode] = useState("ENTRY_OPERATOR");
+  const [password, setPassword] = useState("");
+  const [roleCode, setRoleCode] = useState("VALET");
   const [department, setDepartment] = useState("Operations");
-  const [designation] = useState("Gate Operator");
+  const [designation] = useState("Valet");
   const [closingCash, setClosingCash] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatCurrency } from "@/lib/utils";
-import { MapPin } from "lucide-react";
+import { AlertTriangle, MapPin } from "lucide-react";
 
 export function AreaAdminClient() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,8 +19,8 @@ export function AreaAdminClient() {
   // Scoped Staff Form
   const [staffName, setStaffName] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
-  const [staffRole, setStaffRole] = useState("ENTRY_OPERATOR");
-  const [staffPassword, setStaffPassword] = useState("Staff@123");
+  const [staffRole, setStaffRole] = useState("VALET");
+  const [staffPassword, setStaffPassword] = useState("");
 
   // Local Tariff Form
   const [catId, setCatId] = useState("");
@@ -135,6 +135,18 @@ export function AreaAdminClient() {
       {err && <Alert variant="destructive"><AlertTitle>Error</AlertTitle><AlertDescription>{err}</AlertDescription></Alert>}
       {msg && <Alert variant="success"><AlertTitle>Success</AlertTitle><AlertDescription>{msg}</AlertDescription></Alert>}
 
+      {data.alerts?.length > 0 && (
+        <div className="space-y-2" data-testid="area-admin-alerts">
+          {data.alerts.map((a: { severity: string; message: string }, idx: number) => (
+            <Alert key={idx} variant={a.severity === "warning" ? "warning" : "info"}>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle>Administrative Alert ({currentLoc.code})</AlertTitle>
+              <AlertDescription>{a.message}</AlertDescription>
+            </Alert>
+          ))}
+        </div>
+      )}
+
       {/* Assigned Scope Header & Conditional Area Selector */}
       <Card>
         <CardContent className="pt-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -229,8 +241,7 @@ export function AreaAdminClient() {
               >
                 <option value="PARKING_MANAGER">Parking Manager</option>
                 <option value="PARKING_SUPERVISOR">Parking Supervisor</option>
-                <option value="ENTRY_OPERATOR">Entry Operator</option>
-                <option value="EXIT_OPERATOR">Exit Operator</option>
+                <option value="VALET">Valet</option>
                 <option value="CASHIER">Cashier</option>
                 <option value="MAINTENANCE_STAFF">Maintenance Staff</option>
               </select>

@@ -4,6 +4,8 @@ import React, { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertTriangle } from "lucide-react";
 
 export function AdminClient({ canManageUsers }: { canManageUsers: boolean }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -12,6 +14,8 @@ export function AdminClient({ canManageUsers }: { canManageUsers: boolean }) {
   const [users, setUsers] = useState<any[]>([]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [devices, setDevices] = useState<any[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [alerts, setAlerts] = useState<any[]>([]);
 
   async function loadAdmin() {
     const res = await fetch("/api/admin");
@@ -20,6 +24,7 @@ export function AdminClient({ canManageUsers }: { canManageUsers: boolean }) {
       setAuditLogs(d.auditLogs || []);
       setUsers(d.users || []);
       setDevices(d.devices || []);
+      setAlerts(d.alerts || []);
     }
   }
 
@@ -31,6 +36,7 @@ export function AdminClient({ canManageUsers }: { canManageUsers: boolean }) {
         setAuditLogs(d.auditLogs || []);
         setUsers(d.users || []);
         setDevices(d.devices || []);
+        setAlerts(d.alerts || []);
       });
   }, []);
 
@@ -45,6 +51,18 @@ export function AdminClient({ canManageUsers }: { canManageUsers: boolean }) {
 
   return (
     <div className="space-y-6">
+      {alerts.length > 0 && (
+        <div className="space-y-2" data-testid="facility-admin-alerts">
+          {alerts.map((a, idx) => (
+            <Alert key={idx} variant={a.severity === "warning" ? "warning" : "info"}>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle>Administrative Alert ({a.locationCode})</AlertTitle>
+              <AlertDescription>{a.message}</AlertDescription>
+            </Alert>
+          ))}
+        </div>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle>User Accounts & RBAC Status</CardTitle>

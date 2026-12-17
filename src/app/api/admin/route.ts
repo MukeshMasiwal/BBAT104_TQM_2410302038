@@ -58,7 +58,110 @@ export async function GET(request: Request) {
       prisma.device.findMany({ where: deviceWhere, include: { gate: true }, orderBy: { deviceCode: "asc" } }),
     ]);
 
-    return NextResponse.json({ auditLogs, users, configs, backupLogs, devices });
+    // Facility-specific Administrative Alerts are ONLY computed for facility-scoped Admins
+    // (never for Global Super Admin, and strictly constrained to the Admin's assigned facility IDs).
+    const alerts: { severity: "warning" | "info"; locationId: string; locationCode: string; message: string }[] = [];
+    const isFacilityLevelAdmin =
+      !isGlobalSuperAdmin(user.roles) &&
+      (user.roles.includes("ADMIN") || user.roles.includes("AREA_SUPER_ADMIN")) &&
+      scope.locationIds !== null &&
+      scope.locationIds.length > 0;
+
+    if (isFacilityLevelAdmin && scope.locationIds) {
+      const [assignedLocs, faultyByLoc, pendingRefunds, openHighComplaints] = await Promise.all([
+        prisma.parkingLocation.findMany({
+          where: { id: { in: scope.locationIds } },
+          select: { id: true, code: true, name: true, isActive: true },
+        }),
+        prisma.asset.findMany({
+          where: {
+            locationId: { in: scope.locationIds },
+            status: { in: ["FAULTY", "UNDER_MAINTENANCE"] },
+          },
+          select: { id: true, locationId: true, assetCode: true, name: true },
+        }),
+        prisma.refund.findMany({
+          where: {
+            status: "REQUESTED",
+            payment: {
+              bill: {
+                session: {
+                  slot: { zone: { floor: { locationId: { in: scope.locationIds } } } },
+                },
+              },
+            },
+          },
+          select: {
+            id: true,
+            payment: {
+              select: {
+                bill: {
+                  select: {
+                    session: {
+                      select: {
+                        slot: { select: { zone: { select: { floor: { select: { locationId: true } } } } } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.complaint.findMany({
+          where: {
+            locationId: { in: scope.locationIds },
+            status: { in: ["OPEN", "ESCALATED"] },
+            priority: { in: ["HIGH", "CRITICAL"] },
+          },
+          select: { id: true, locationId: true, caseNumber: true },
+        }),
+      ]);
+
+      const locMap = Object.fromEntries(assignedLocs.map((l) => [l.id, l]));
+
+      for (const loc of assignedLocs) {
+        const locFaults = faultyByLoc.filter((a) => a.locationId === loc.id);
+        if (locFaults.length > 0) {
+          alerts.push({
+            severity: "warning",
+            locationId: loc.id,
+            locationCode: loc.code,
+            message: `[${loc.code}] ${locFaults.length} equipment asset(s) currently faulty or under maintenance.`,
+          });
+        }
+        const locRefunds = pendingRefunds.filter(
+          (r) => r.payment.bill.session.slot.zone.floor.locationId === loc.id
+        );
+        if (locRefunds.length > 0) {
+          alerts.push({
+            severity: "info",
+            locationId: loc.id,
+            locationCode: loc.code,
+            message: `[${loc.code}] ${locRefunds.length} refund request(s) awaiting maker-checker approval.`,
+          });
+        }
+        const locComplaints = openHighComplaints.filter((c) => c.locationId === loc.id);
+        if (locComplaints.length > 0) {
+          alerts.push({
+            severity: "warning",
+            locationId: loc.id,
+            locationCode: loc.code,
+            message: `[${loc.code}] ${locComplaints.length} high/critical priority complaint(s) require attention.`,
+          });
+        }
+        if (!loc.isActive && locMap[loc.id]) {
+          alerts.push({
+            severity: "warning",
+            locationId: loc.id,
+            locationCode: loc.code,
+            message: `[${loc.code}] Facility ${loc.name} is currently marked inactive.`,
+          });
+        }
+      }
+    }
+
+    return NextResponse.json({ auditLogs, users, configs, backupLogs, devices, alerts });
   } catch (err) {
     return handleApiError(err);
   }

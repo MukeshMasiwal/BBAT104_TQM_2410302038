@@ -38,9 +38,6 @@ const platformPostSchema = z.discriminatedUnion("kind", [
 export async function GET() {
   try {
     await requireGlobalSuperAdmin();
-    const dbStart = Date.now();
-    await prisma.$queryRaw`SELECT 1`;
-    const dbLatencyMs = Date.now() - dbStart;
 
     const [
       locations,
@@ -48,8 +45,6 @@ export async function GET() {
       totalUsers,
       areaAdminsCount,
       globalAdminsCount,
-      faultyAssets,
-      pendingRefunds,
       configs,
       recentAudits,
       payments,
@@ -74,8 +69,6 @@ export async function GET() {
       prisma.user.count(),
       prisma.userRole.count({ where: { role: { code: "AREA_SUPER_ADMIN" } } }),
       prisma.userRole.count({ where: { role: { code: "SUPER_ADMIN" } } }),
-      prisma.asset.count({ where: { status: { in: ["FAULTY", "UNDER_MAINTENANCE"] } } }),
-      prisma.refund.count({ where: { status: "REQUESTED" } }),
       prisma.systemConfig.findMany({ orderBy: { key: "asc" } }),
       prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 25 }),
       prisma.payment.findMany({
@@ -136,18 +129,7 @@ export async function GET() {
     });
 
     const consolidatedRevenue = Object.values(revenueByLocation).reduce((a, b) => a + b, 0);
-
-    const alerts: { severity: "warning" | "info"; message: string }[] = [];
-    if (faultyAssets > 0) {
-      alerts.push({ severity: "warning", message: `${faultyAssets} equipment asset(s) currently faulty or under maintenance.` });
-    }
-    if (pendingRefunds > 0) {
-      alerts.push({ severity: "info", message: `${pendingRefunds} refund request(s) awaiting maker-checker approval.` });
-    }
     const inactiveLocs = locations.filter((l) => !l.isActive).length;
-    if (inactiveLocs > 0) {
-      alerts.push({ severity: "warning", message: `${inactiveLocs} parking location(s) currently inactive.` });
-    }
 
     return NextResponse.json({
       summary: {
@@ -165,9 +147,7 @@ export async function GET() {
       areaPerformance,
       locations,
       configs,
-      health: { status: "ok", database: "connected", latencyMs: dbLatencyMs },
       recentAudits,
-      alerts,
     });
   } catch (err) {
     return handleApiError(err);

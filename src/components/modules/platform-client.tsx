@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { formatCurrency } from "@/lib/utils";
-import { AlertTriangle, Building2, Globe, ShieldCheck, Users } from "lucide-react";
+import { Building2, Globe, ShieldPlus, Users } from "lucide-react";
 
 export function PlatformClient() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,11 +17,18 @@ export function PlatformClient() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
-  // Create Area Admin form
+  // Dedicated Create Global Admin form (zero hardcoded passwords)
+  const [globalName, setGlobalName] = useState("");
+  const [globalEmail, setGlobalEmail] = useState("");
+  const [globalPhone, setGlobalPhone] = useState("");
+  const [globalPassword, setGlobalPassword] = useState("");
+  const [globalConfirmPassword, setGlobalConfirmPassword] = useState("");
+  const [creatingGlobal, setCreatingGlobal] = useState(false);
+
+  // Create Area Super Admin form (zero hardcoded passwords)
   const [adminName, setAdminName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
-  const [adminPassword, setAdminPassword] = useState("Admin@123");
-  const [adminRole, setAdminRole] = useState<"AREA_SUPER_ADMIN" | "SUPER_ADMIN">("AREA_SUPER_ADMIN");
+  const [adminPassword, setAdminPassword] = useState("");
   const [selectedLocIds, setSelectedLocIds] = useState<string[]>([]);
 
   // Create Location form
@@ -56,7 +63,48 @@ export function PlatformClient() {
     });
   }, []);
 
-  async function handleCreateAdmin(e: React.FormEvent) {
+  async function handleCreateGlobalAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setMsg("");
+
+    if (globalPassword !== globalConfirmPassword) {
+      setErr("Passwords do not match.");
+      return;
+    }
+
+    setCreatingGlobal(true);
+    try {
+      const res = await fetch("/api/platform/global-admins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: globalName,
+          email: globalEmail,
+          phone: globalPhone || undefined,
+          password: globalPassword,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setErr(d.error || "Failed to create Global Super Admin");
+        return;
+      }
+      setMsg(
+        `Global Super Admin account created for ${d.user.name} (${d.user.email}). Credentials are not displayed for security.`
+      );
+      setGlobalName("");
+      setGlobalEmail("");
+      setGlobalPhone("");
+      setGlobalPassword("");
+      setGlobalConfirmPassword("");
+      refreshAll();
+    } finally {
+      setCreatingGlobal(false);
+    }
+  }
+
+  async function handleCreateAreaAdmin(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     setMsg("");
@@ -67,18 +115,19 @@ export function PlatformClient() {
         name: adminName,
         email: adminEmail,
         password: adminPassword,
-        roleCode: adminRole,
-        locationIds: adminRole === "AREA_SUPER_ADMIN" ? selectedLocIds : [],
+        roleCode: "AREA_SUPER_ADMIN",
+        locationIds: selectedLocIds,
       }),
     });
     const d = await res.json();
     if (!res.ok) {
-      setErr(d.error || "Failed to create administrator");
+      setErr(d.error || "Failed to create Area Super Admin");
       return;
     }
-    setMsg(`Created ${adminRole} account for ${d.user.email}.`);
+    setMsg(`Created Area Super Admin account for ${d.user.email}.`);
     setAdminName("");
     setAdminEmail("");
+    setAdminPassword("");
     setSelectedLocIds([]);
     refreshAll();
   }
@@ -132,31 +181,19 @@ export function PlatformClient() {
     return <div className="text-sm text-slate-500">Loading Global Control Centre...</div>;
   }
 
-  const { summary, areaPerformance, locations, health, recentAudits, alerts } = platform;
+  const { summary, areaPerformance, locations, recentAudits } = platform;
 
   return (
     <div className="space-y-6">
       {err && <Alert variant="destructive"><AlertTitle>Error</AlertTitle><AlertDescription>{err}</AlertDescription></Alert>}
       {msg && <Alert variant="success"><AlertTitle>Success</AlertTitle><AlertDescription>{msg}</AlertDescription></Alert>}
 
-      {alerts?.length > 0 && (
-        <div className="space-y-2">
-          {alerts.map((a: { severity: string; message: string }, idx: number) => (
-            <Alert key={idx} variant={a.severity === "warning" ? "warning" : "info"}>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertTitle>Administrative Alert</AlertTitle>
-              <AlertDescription>{a.message}</AlertDescription>
-            </Alert>
-          ))}
-        </div>
-      )}
-
-      {/* Platform KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Platform KPI Cards (Facility alerts & System/Neon DB Health intentionally excluded) */}
+      <div className="grid gap-4 sm:grid-cols-3">
         <Card>
           <CardContent className="pt-5">
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Parking Locations & Zones</span>
+              <span>Parking Locations &amp; Zones</span>
               <Building2 className="h-4 w-4 text-blue-600" />
             </div>
             <div className="text-2xl font-bold mt-1">
@@ -169,7 +206,7 @@ export function PlatformClient() {
         <Card>
           <CardContent className="pt-5">
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Users & Administrators</span>
+              <span>Users &amp; Administrators</span>
               <Users className="h-4 w-4 text-indigo-600" />
             </div>
             <div className="text-2xl font-bold mt-1">{summary.totalUsers}</div>
@@ -182,7 +219,7 @@ export function PlatformClient() {
         <Card>
           <CardContent className="pt-5">
             <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Consolidated Occupancy & Revenue</span>
+              <span>Consolidated Occupancy &amp; Revenue</span>
               <Globe className="h-4 w-4 text-emerald-600" />
             </div>
             <div className="text-2xl font-bold mt-1">{formatCurrency(summary.consolidatedRevenue)}</div>
@@ -191,20 +228,85 @@ export function PlatformClient() {
             </div>
           </CardContent>
         </Card>
-
-        <Card>
-          <CardContent className="pt-5">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>System & Neon DB Health</span>
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-            </div>
-            <div className="text-2xl font-bold mt-1 text-emerald-700">
-              {health.database === "connected" ? "Healthy" : "Degraded"}
-            </div>
-            <div className="text-xs text-slate-500 mt-1">DB latency: {health.latencyMs}ms</div>
-          </CardContent>
-        </Card>
       </div>
+
+      {/* Dedicated Create Global Admin Option */}
+      <Card data-testid="create-global-admin-card">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldPlus className="h-4 w-4 text-blue-600" />
+            <span>Create Global Admin</span>
+          </CardTitle>
+          <p className="text-xs text-slate-500">
+            Provision a new Global Super Admin account. Action is audited and credentials are never displayed after creation.
+          </p>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleCreateGlobalAdmin} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div>
+                <label className="text-xs font-medium text-slate-700">Full Name *</label>
+                <Input
+                  required
+                  value={globalName}
+                  onChange={(e) => setGlobalName(e.target.value)}
+                  placeholder="Raghav Kulkarni"
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Email Address *</label>
+                <Input
+                  type="email"
+                  required
+                  value={globalEmail}
+                  onChange={(e) => setGlobalEmail(e.target.value)}
+                  placeholder="raghav.global@parkflow.local"
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Phone (Optional)</label>
+                <Input
+                  value={globalPhone}
+                  onChange={(e) => setGlobalPhone(e.target.value)}
+                  placeholder="9876501234"
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Password *</label>
+                <Input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={globalPassword}
+                  onChange={(e) => setGlobalPassword(e.target.value)}
+                  placeholder="Min 8 chars (A-z, 0-9)"
+                  className="mt-1"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700">Confirm Password *</label>
+                <Input
+                  type="password"
+                  required
+                  minLength={8}
+                  autoComplete="new-password"
+                  value={globalConfirmPassword}
+                  onChange={(e) => setGlobalConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="mt-1"
+                />
+              </div>
+            </div>
+            <Button type="submit" disabled={creatingGlobal}>
+              {creatingGlobal ? "Creating Global Admin..." : "Create Global Admin"}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
 
       {/* Area-wise Performance Comparison */}
       <Card>
@@ -253,11 +355,11 @@ export function PlatformClient() {
       {/* Create Area Super Admin */}
       <Card>
         <CardHeader>
-          <CardTitle>Create Area Super Admin / Global Super Admin</CardTitle>
+          <CardTitle>Create Scoped Area Super Admin</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleCreateAdmin} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <form onSubmit={handleCreateAreaAdmin} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className="text-xs font-medium text-slate-700">Name *</label>
                 <Input required value={adminName} onChange={(e) => setAdminName(e.target.value)} placeholder="Anita Verma" className="mt-1" />
@@ -267,48 +369,44 @@ export function PlatformClient() {
                 <Input type="email" required value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="anita.area@parkflow.local" className="mt-1" />
               </div>
               <div>
-                <label className="text-xs font-medium text-slate-700">Admin Level *</label>
-                <select
-                  value={adminRole}
-                  onChange={(e) => setAdminRole(e.target.value as "AREA_SUPER_ADMIN" | "SUPER_ADMIN")}
-                  className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
-                >
-                  <option value="AREA_SUPER_ADMIN">Area Super Admin (Scoped)</option>
-                  <option value="SUPER_ADMIN">Global Super Admin</option>
-                </select>
-              </div>
-              <div>
                 <label className="text-xs font-medium text-slate-700">Initial Password *</label>
-                <Input type="password" required value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} className="mt-1" />
+                <Input
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={adminPassword}
+                  onChange={(e) => setAdminPassword(e.target.value)}
+                  placeholder="Set strong password"
+                  className="mt-1"
+                />
               </div>
             </div>
 
-            {adminRole === "AREA_SUPER_ADMIN" && (
-              <div>
-                <label className="text-xs font-medium text-slate-700 block mb-1.5">
-                  Assign Parking Locations (Scope)
-                </label>
-                <div className="flex flex-wrap gap-3">
-                  {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                  {locations.map((loc: any) => (
-                    <label key={loc.id} className="inline-flex items-center gap-2 text-xs border border-slate-200 rounded-md px-3 py-1.5 bg-slate-50 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={selectedLocIds.includes(loc.id)}
-                        onChange={(e) => {
-                          setSelectedLocIds((prev) =>
-                            e.target.checked ? [...prev, loc.id] : prev.filter((id) => id !== loc.id)
-                          );
-                        }}
-                      />
-                      <span>{loc.name} ({loc.code})</span>
-                    </label>
-                  ))}
-                </div>
+            <div>
+              <label className="text-xs font-medium text-slate-700 block mb-1.5">
+                Assign Parking Locations (Scope)
+              </label>
+              <div className="flex flex-wrap gap-3">
+                {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+                {locations.map((loc: any) => (
+                  <label key={loc.id} className="inline-flex items-center gap-2 text-xs border border-slate-200 rounded-md px-3 py-1.5 bg-slate-50 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedLocIds.includes(loc.id)}
+                      onChange={(e) => {
+                        setSelectedLocIds((prev) =>
+                          e.target.checked ? [...prev, loc.id] : prev.filter((id) => id !== loc.id)
+                        );
+                      }}
+                    />
+                    <span>{loc.name} ({loc.code})</span>
+                  </label>
+                ))}
               </div>
-            )}
+            </div>
 
-            <Button type="submit">Create Administrator</Button>
+            <Button type="submit">Create Area Super Admin</Button>
           </form>
         </CardContent>
       </Card>
@@ -316,7 +414,7 @@ export function PlatformClient() {
       {/* Area Super Admin Directory & Controls */}
       <Card>
         <CardHeader>
-          <CardTitle>Platform & Area Administrators</CardTitle>
+          <CardTitle>Platform &amp; Area Administrators</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">

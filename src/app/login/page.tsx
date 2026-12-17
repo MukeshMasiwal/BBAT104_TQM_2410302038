@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PERMISSION_MATRIX, type ModuleCode } from "@/lib/rbac";
-import { Lock, Mail, ArrowLeft, ShieldCheck } from "lucide-react";
+import { Lock, Mail, ArrowLeft, ShieldCheck, LogIn } from "lucide-react";
 
 const MODULE_LABELS: Record<ModuleCode, string> = {
   M01_CUSTOMERS: "M01 · Customers & Vehicles",
@@ -23,22 +23,19 @@ const MODULE_LABELS: Record<ModuleCode, string> = {
   TQM_QUALITY: "TQM · Quality & KPIs",
 };
 
+/**
+ * Active demo evaluation role cards (no passwords or credentials stored in frontend code).
+ * One-click demo sign-in authenticates server-side via `/api/auth/demo-login`.
+ */
 const DEMO_ACCOUNTS = [
-  { role: "Global Super Admin", roleCode: "SUPER_ADMIN" as const, email: "superadmin@parkflow.local", pass: "Admin@123" },
-  { role: "Area Super Admin (Main)", roleCode: "AREA_SUPER_ADMIN" as const, email: "area.main@parkflow.local", pass: "Admin@123" },
-  { role: "Area Super Admin (North)", roleCode: "AREA_SUPER_ADMIN" as const, email: "area.north@parkflow.local", pass: "Admin@123" },
-  { role: "Admin", roleCode: "ADMIN" as const, email: "admin@parkflow.local", pass: "Admin@123" },
-  { role: "Parking Manager", roleCode: "PARKING_MANAGER" as const, email: "manager@parkflow.local", pass: "Staff@123" },
-  { role: "Parking Supervisor", roleCode: "PARKING_SUPERVISOR" as const, email: "supervisor@parkflow.local", pass: "Staff@123" },
-  { role: "Entry Operator", roleCode: "ENTRY_OPERATOR" as const, email: "entry@parkflow.local", pass: "Staff@123" },
-  { role: "Exit Operator", roleCode: "EXIT_OPERATOR" as const, email: "exit@parkflow.local", pass: "Staff@123" },
-  { role: "Cashier", roleCode: "CASHIER" as const, email: "cashier@parkflow.local", pass: "Staff@123" },
-  { role: "Parking Attendant", roleCode: "PARKING_ATTENDANT" as const, email: "attendant@parkflow.local", pass: "Staff@123" },
-  { role: "Reservation Officer", roleCode: "RESERVATION_OFFICER" as const, email: "reservation@parkflow.local", pass: "Staff@123" },
-  { role: "Maintenance Staff", roleCode: "MAINTENANCE_STAFF" as const, email: "maintenance@parkflow.local", pass: "Staff@123" },
-  { role: "Finance Officer", roleCode: "FINANCE_OFFICER" as const, email: "finance@parkflow.local", pass: "Staff@123" },
-  { role: "Auditor / Quality", roleCode: "AUDITOR" as const, email: "auditor@parkflow.local", pass: "Staff@123" },
-  { role: "Customer", roleCode: "CUSTOMER" as const, email: "customer@parkflow.local", pass: "Customer@123" },
+  { role: "Global Super Admin", roleCode: "SUPER_ADMIN" as const, email: "superadmin@parkflow.local" },
+  { role: "Admin", roleCode: "ADMIN" as const, email: "admin@parkflow.local" },
+  { role: "Parking Manager", roleCode: "PARKING_MANAGER" as const, email: "manager@parkflow.local" },
+  { role: "Parking Supervisor", roleCode: "PARKING_SUPERVISOR" as const, email: "supervisor@parkflow.local" },
+  { role: "Cashier", roleCode: "CASHIER" as const, email: "cashier@parkflow.local" },
+  { role: "Valet", roleCode: "VALET" as const, email: "valet@parkflow.local" },
+  { role: "Maintenance Staff", roleCode: "MAINTENANCE_STAFF" as const, email: "maintenance@parkflow.local" },
+  { role: "Customer", roleCode: "CUSTOMER" as const, email: "customer@parkflow.local" },
 ];
 
 export default function LoginPage() {
@@ -47,6 +44,7 @@ export default function LoginPage() {
   const [selectedRole, setSelectedRole] = useState<(typeof DEMO_ACCOUNTS)[number]>(DEMO_ACCOUNTS[4]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
 
   const selectedPerms = PERMISSION_MATRIX[selectedRole.roleCode] ?? {};
   const permEntries = Object.entries(selectedPerms) as [ModuleCode, string[]][];
@@ -72,6 +70,28 @@ export default function LoginPage() {
       setError("Network error while signing in");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleDemoLogin(roleCode: (typeof DEMO_ACCOUNTS)[number]["roleCode"]) {
+    setError("");
+    setDemoLoading(true);
+    try {
+      const res = await fetch("/api/auth/demo-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roleCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Demo login failed");
+        return;
+      }
+      window.location.assign("/dashboard");
+    } catch {
+      setError("Network error while signing in");
+    } finally {
+      setDemoLoading(false);
     }
   }
 
@@ -113,7 +133,7 @@ export default function LoginPage() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="operator@parkflow.local"
+                      placeholder="user@parkflow.local"
                       className="pl-9"
                     />
                   </div>
@@ -134,7 +154,7 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                <Button type="submit" className="w-full" disabled={loading}>
+                <Button type="submit" className="w-full" disabled={loading || demoLoading}>
                   {loading ? "Signing in..." : "Sign In"}
                 </Button>
               </form>
@@ -143,13 +163,13 @@ export default function LoginPage() {
 
           <Card className="w-full">
             <CardHeader>
-              <CardTitle className="text-sm">Demo Role Accounts (Click to Fill & Inspect Permissions)</CardTitle>
+              <CardTitle className="text-sm">Demo Role Accounts (Inspect &amp; Launch)</CardTitle>
               <p className="text-xs text-slate-500">
-                Select any role below to populate credentials and view its assigned RBAC permissions.
+                Select a role to inspect its RBAC permissions, or launch a server-authenticated demo session.
               </p>
             </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="demo-account-grid">
                 {DEMO_ACCOUNTS.map((acc) => {
                   const modCount = Object.keys(PERMISSION_MATRIX[acc.roleCode] ?? {}).length;
                   const isSelected = selectedRole.email === acc.email;
@@ -158,9 +178,9 @@ export default function LoginPage() {
                       key={acc.email}
                       type="button"
                       onClick={() => {
-                        setEmail(acc.email);
-                        setPassword(acc.pass);
                         setSelectedRole(acc);
+                        setEmail(acc.email);
+                        setPassword("");
                         setError("");
                       }}
                       className={`text-left rounded-md border px-3 py-2 transition-colors cursor-pointer ${
@@ -178,6 +198,18 @@ export default function LoginPage() {
                   );
                 })}
               </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="demo-signin-btn"
+                disabled={demoLoading || loading}
+                onClick={() => handleDemoLogin(selectedRole.roleCode)}
+                className="w-full"
+              >
+                <LogIn className="h-4 w-4" />
+                {demoLoading ? "Starting demo session..." : `Demo Sign In as ${selectedRole.role}`}
+              </Button>
             </CardContent>
           </Card>
         </div>

@@ -13,8 +13,7 @@ import { DomainError } from "@/lib/parking-service";
 const ALLOWED_OPERATIONAL_ROLES: RoleCode[] = [
   "PARKING_MANAGER",
   "PARKING_SUPERVISOR",
-  "ENTRY_OPERATOR",
-  "EXIT_OPERATOR",
+  "VALET",
   "CASHIER",
   "PARKING_ATTENDANT",
   "RESERVATION_OFFICER",
@@ -99,6 +98,8 @@ export async function GET(request: Request) {
       payments,
       auditLogs,
       vehicleCategories,
+      faultyAssetsCount,
+      pendingRefundsCount,
     ] = await Promise.all([
       prisma.parkingLocation.findMany({
         where: locationWhere,
@@ -160,6 +161,26 @@ export async function GET(request: Request) {
         take: 30,
       }),
       prisma.vehicleCategory.findMany({ where: { isActive: true } }),
+      !isGlobalSuperAdmin(user.roles) && targetLocIds.length > 0
+        ? prisma.asset.count({
+            where: {
+              locationId: { in: targetLocIds },
+              status: { in: ["FAULTY", "UNDER_MAINTENANCE"] },
+            },
+          })
+        : Promise.resolve(0),
+      !isGlobalSuperAdmin(user.roles) && targetLocIds.length > 0
+        ? prisma.refund.count({
+            where: {
+              status: "REQUESTED",
+              payment: {
+                bill: {
+                  session: { slot: { zone: { floor: { locationId: { in: targetLocIds } } } } },
+                },
+              },
+            },
+          })
+        : Promise.resolve(0),
     ]);
 
     let totalSlots = 0;
@@ -174,6 +195,22 @@ export async function GET(request: Request) {
             if (s.status === "AVAILABLE") availableSlots++;
           }
         }
+      }
+    }
+
+    const alerts: { severity: "warning" | "info"; message: string }[] = [];
+    if (!isGlobalSuperAdmin(user.roles)) {
+      if (faultyAssetsCount > 0) {
+        alerts.push({
+          severity: "warning",
+          message: `${faultyAssetsCount} equipment asset(s) in your assigned facility are faulty or under maintenance.`,
+        });
+      }
+      if (pendingRefundsCount > 0) {
+        alerts.push({
+          severity: "info",
+          message: `${pendingRefundsCount} refund request(s) in your assigned facility await maker-checker approval.`,
+        });
       }
     }
 
@@ -195,6 +232,7 @@ export async function GET(request: Request) {
       recentSessions,
       auditLogs,
       vehicleCategories,
+      alerts,
     });
   } catch (err) {
     return handleApiError(err);

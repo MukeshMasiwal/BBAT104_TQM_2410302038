@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatCurrency } from "@/lib/utils";
-import { CarFront, Clock, MapPin, ShieldCheck, ArrowRight } from "lucide-react";
+import { Clock, MapPin, ShieldCheck, ArrowRight, QrCode } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [locations, rates, slotStats] = await Promise.all([
+  const [locations, rates] = await Promise.all([
     prisma.parkingLocation.findMany({
       where: { isActive: true },
       orderBy: { name: "asc" },
@@ -15,15 +15,7 @@ export default async function HomePage() {
       where: { isActive: true },
       include: { vehicleCategory: true, location: true },
     }),
-    prisma.parkingSlot.groupBy({
-      by: ["status"],
-      _count: { id: true },
-    }),
   ]);
-
-  const counts = Object.fromEntries(slotStats.map((s) => [s.status, s._count.id]));
-  const totalSlots = Object.values(counts).reduce((a, b) => a + b, 0);
-  const availableSlots = counts.AVAILABLE ?? 0;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
@@ -51,27 +43,29 @@ export default async function HomePage() {
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 space-y-8">
         <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 shadow-xs">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
+            <div className="space-y-2.5 max-w-2xl">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 border border-blue-200">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                <span>BBAT104 TQM Academic & Enterprise System</span>
+                <span>BBAT104 TQM Academic &amp; Enterprise System</span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
-                Live Parking Availability & Tariff Portal
+                Parking Locations &amp; Tariff Portal
               </h1>
-              <p className="text-sm text-slate-600">
-                Real-time slot occupancy, QR-verified entry and exit, automated billing, and Total Quality Management KPI tracking backed by Neon PostgreSQL.
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Explore active parking facilities, operating hours, and transparent category-based
+                tariffs. Sign in for QR-verified entry and exit, advance bookings, billing
+                receipts, and Total Quality Management governance.
               </p>
             </div>
-            <div className="flex gap-4 shrink-0">
-              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-3 text-center">
-                <div className="text-2xl font-bold text-emerald-700">{availableSlots}</div>
-                <div className="text-xs font-medium text-emerald-800">Available Slots</div>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 px-5 py-3 text-center">
-                <div className="text-2xl font-bold text-slate-900">{totalSlots}</div>
-                <div className="text-xs font-medium text-slate-600">Total Capacity</div>
-              </div>
+            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+              <Link
+                href="/login"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-3 text-sm font-medium text-white hover:bg-slate-800 transition-colors"
+              >
+                <QrCode className="h-4 w-4" />
+                <span>Open Role Portal</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
           </div>
         </section>
@@ -92,10 +86,7 @@ export default async function HomePage() {
                   <p className="text-xs text-slate-600 mt-1">{loc.address}</p>
                   <div className="mt-2 flex items-center gap-4 text-xs text-slate-500">
                     <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5" /> {loc.operatingHours}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <CarFront className="h-3.5 w-3.5" /> Capacity: {loc.totalCapacity}
+                      <Clock className="h-3.5 w-3.5" /> Hours: {loc.operatingHours}
                     </span>
                   </div>
                 </div>
