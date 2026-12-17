@@ -1,6 +1,6 @@
 # ParkFlow TQM — Comprehensive User Manual
 
-**Document ID:** `PF-UM-2026` | **Version:** `v3.1`  
+**Document ID:** `PF-UM-2026` | **Version:** `v3.2`  
 **Project:** Parking Management System (ParkFlow TQM) — BBAT104 Fundamentals of TQM (Academic Session 2026–27)  
 **Author:** Mukesh Chandra | **Registration / Roll No:** `2410302038` | **Section:** B (`B.Tech CSE AI & ML`)  
 **Assigned Quality Goal:** **Q10 – Improve Documentation**
@@ -17,7 +17,7 @@
 ---
 
 ## 1. System Overview, Scope & Known Limitations
-ParkFlow TQM standardizes multi-location vehicle entry/exit, compatible slot assignment, dynamic billing, reservations/permits, preventive maintenance, complaint handling, and TQM quality reviews across **14 least-privilege RBAC roles**.
+ParkFlow TQM standardizes multi-location vehicle entry/exit, compatible slot assignment, dynamic billing, reservations/permits, preventive maintenance, complaint handling, and TQM quality reviews across **13 least-privilege RBAC roles**.
 
 - **Operational Facilities Included:** Main Plaza (`LOC-MAIN`) and North Hub (`LOC-NORTH`), covering Two-Wheeler (`2W`), Four-Wheeler (`4W`), and Electric Vehicle (`EV`) zones.
 - **Explicit Boundaries:**
@@ -28,32 +28,31 @@ ParkFlow TQM standardizes multi-location vehicle entry/exit, compatible slot ass
 ---
 
 ## 2. Getting Started, Sign-In & Safe Session Termination
-1. Open the **Public Portal** (`/`) to check live available slots, active parking locations, and tariff tables (with location codes).
+1. Open the **Public Portal** (`/`) to review active parking locations, operating hours, and tariff tables (live slot occupancy and capacity counters are kept internal and not displayed publicly).
 2. Click **Sign In** (`/login`) to open the authentication console alongside the interactive **Role Permission Matrix**.
-3. Enter credentials for your assigned role (for evaluation, clicking a role card populates the form and displays exact module permissions) and click **Sign In**.
+3. Enter credentials for your assigned role (or select one of the active demo role cards to inspect permissions and launch a server-authenticated demo session without exposing credentials in client code).
 4. Your sidebar (`DashboardShell`) filters dynamically to modules permitted for your role. Server routes independently enforce authorization and return HTTP `403` on unauthorized requests.
 5. **Mandatory Shift Sign-Off:** Always click **Logout** in the top header or bottom sidebar before stepping away. This revokes your server-side `LoginSession` row in PostgreSQL immediately.
 
 ---
 
-## 3. Complete 14-Role Directory & Workspace Guide
+## 3. Complete 13-Role Directory & Workspace Guide
 
 | # | Role | Primary Workspace(s) | Operational & Quality Responsibilities | SOP Ref |
 | :-: | :--- | :--- | :--- | :---: |
-| 1 | **Global Super Admin** | `/dashboard/platform`, `/dashboard/admin` | Create/manage locations, zones, Area Super Admins, global config, health & platform audits | SOP-07 |
-| 2 | **Area Super Admin** | `/dashboard/area-admin`, `/dashboard/reports` | Manage scoped locations/zones, scoped staff, local tariffs, revenue & area complaints/defects | SOP-07 |
-| 3 | **Admin** | `/dashboard/admin`, `/dashboard/staff` | User lifecycle, status toggles, device keys, backup logs & audit log inspection | SOP-07/08 |
-| 4 | **Parking Manager** | `/dashboard/reports`, `/dashboard/tqm` | Occupancy/revenue trends, rate approvals, CAPA oversight & KPI verification | SOP-03/09 |
-| 5 | **Parking Supervisor** | `/dashboard/entry-exit`, `/dashboard/maintenance` | Approve unpaid exceptional exits, verify repaired bays before reopen, oversee shifts | SOP-01/06 |
-| 6 | **Security / Entry Operator** | `/dashboard/entry-exit` | Register arrivals, select true vehicle category, trigger atomic slot lock, issue QR pass | SOP-01 |
-| 7 | **Exit Operator** | `/dashboard/entry-exit` | Scan QR / lookup plate, apply lost-ticket flag if missing, verify PAID status & open exit | SOP-03 |
-| 8 | **Cashier** | `/dashboard/billing`, `/dashboard/staff` | Generate bills, settle Cash/Test-Digital payments idempotently, close cash shift | SOP-03/04 |
-| 9 | **Parking Attendant / Valet** | `/dashboard/facility`, `/dashboard/maintenance` | Inspect visual bay map, direct vehicles to allocated bays, report damaged bays/obstructions | SOP-02/06 |
-| 10 | **Reservation Officer** | `/dashboard/reservations` | Create capacity-checked bookings, handle cancellations/no-shows, issue/renew permits | SOP-02 |
-| 11 | **Maintenance Staff** | `/dashboard/maintenance` | Log faulty barriers/sensors (auto-quarantining bays), execute work orders, log repair notes | SOP-06 |
-| 12 | **Accounts / Finance Officer** | `/dashboard/billing`, `/dashboard/reports` | Approve/reject Maker-Checker refunds, audit variances, export financial CSVs | SOP-04 |
-| 13 | **Auditor / Quality Officer** | `/dashboard/tqm`, `/dashboard/admin` | Track 6 Live DB KPIs, record defects with 5M root causes, verify CAPA closure, inspect audit trail | SOP-08/09 |
-| 14 | **Customer / Driver** | `/`, `/dashboard/reservations`, `/dashboard/complaints` | View live capacity & tariffs, manage vehicles, book capacity-checked slots, file complaints | SOP-02/05 |
+| 1 | **Global Super Admin** | `/dashboard/platform`, `/dashboard/admin` | Create/manage locations, zones, Global Admins, Area Super Admins, global config & platform audits | SOP-07 |
+| 2 | **Area Super Admin** | `/dashboard/area-admin`, `/dashboard/reports` | Manage scoped locations/zones, scoped staff, local tariffs, facility alerts & area complaints/defects | SOP-07 |
+| 3 | **Admin** | `/dashboard/admin`, `/dashboard/staff` | Assigned facility user lifecycle, facility-specific alerts, device keys & scoped audit logs | SOP-07/08 |
+| 4 | **Parking Manager** | `/dashboard/reports`, `/dashboard/tqm` | Occupancy/revenue trends, recent sessions review, rate approvals, CAPA oversight & KPI verification | SOP-03/09 |
+| 5 | **Parking Supervisor** | `/dashboard/maintenance`, `/dashboard/staff` | Verify repaired bays before reopen, oversee shift handovers & approve operational exceptions | SOP-06 |
+| 6 | **Cashier** | `/dashboard/entry-exit`, `/dashboard/billing`, `/dashboard/staff` | Exclusive Entry & Exit (QR) console: register arrivals, print QR tickets, generate bills, collect payments, verify exits, release bays & close shift | SOP-01/03/04 |
+| 7 | **Valet** | `/dashboard/facility`, `/dashboard/maintenance` | Guide vehicles to allocated bays, assist drivers with parking/retrieval, update slot map & report faults/incidents (no Cashier QR console/billing access) | SOP-02/06 |
+| 8 | **Parking Attendant** | `/dashboard/facility`, `/dashboard/maintenance` | Inspect visual bay map, direct vehicles to allocated bays, report damaged bays/obstructions | SOP-02/06 |
+| 9 | **Reservation Officer** | `/dashboard/reservations` | Create capacity-checked bookings, handle cancellations/no-shows, issue/renew permits | SOP-02 |
+| 10 | **Maintenance Staff** | `/dashboard/maintenance` | Log faulty barriers/sensors (auto-quarantining bays), execute work orders, log repair notes | SOP-06 |
+| 11 | **Accounts / Finance Officer** | `/dashboard/billing`, `/dashboard/reports` | Approve/reject Maker-Checker refunds, audit variances, export financial CSVs | SOP-04 |
+| 12 | **Auditor / Quality Officer** | `/dashboard/tqm`, `/dashboard/admin` | Track 6 Live DB KPIs, record defects with 5M root causes, verify CAPA closure, inspect audit trail | SOP-08/09 |
+| 13 | **Customer / Driver** | `/dashboard/facility`, `/dashboard/customers`, `/dashboard/reservations`, `/dashboard/complaints` | View All/Available slots, register/manage own vehicles (Indian plate validation), book own vehicles, view own sessions & file own complaints | SOP-02/05 |
 
 ---
 
@@ -111,4 +110,5 @@ ParkFlow TQM standardizes multi-location vehicle entry/exit, compatible slot ass
 | `v1.0` | `2026-12-16` | Mukesh Chandra | Initial 10-module functional setup & core DB schema |
 | `v2.0` | `2026-12-16` | Mukesh Chandra | Phase-2 audit, initial User Manual, Help/About screens & audit report |
 | `v3.0` | `2026-12-16` | Mukesh Chandra | Multi-level Global & Area Super Admin hierarchy (14 RBAC roles) & scope isolation |
-| `v3.1` | `2026-12-17` | Mukesh Chandra | Q10 Audit Completion: 14-role directory, SOP cross-links, scope bounds, TQM CAPA & error recovery |
+| `v3.1` | `2026-12-17` | Mukesh Chandra | Q10 Audit Completion: role directory, SOP cross-links, scope bounds, TQM CAPA & error recovery |
+| `v3.2` | `2026-12-17` | Mukesh Chandra | RBAC security & UX update: Cashier-only Entry/Exit QR console + printable QR ticket, unified Valet role (13 RBAC roles), strict customer ownership isolation, Indian plate validation & Global Admin provisioning |

@@ -1,6 +1,6 @@
 # ParkFlow TQM — Standard Operating Procedures (SOP Manual)
 
-**Document ID:** `PF-SOP-2026` | **Version:** `v3.1` | **Effective Date:** `2026-12-17`  
+**Document ID:** `PF-SOP-2026` | **Version:** `v3.2` | **Effective Date:** `2026-12-17`  
 **Owner:** Mukesh Chandra (Roll No: `2410302038`) | **Quality Goal:** Q10 – Improve Documentation  
 
 ---
@@ -19,16 +19,16 @@
 ---
 
 ### SOP-01: Vehicle Entry, Permit Check, Compatible Bay Allocation & QR Issuance
-- **Responsible Roles:** Security / Entry Operator, Parking Supervisor (exceptions)
+- **Responsible Roles:** Cashier (exclusive Entry & Exit QR Console operator)
 - **Workspace:** `/dashboard/entry-exit` → *Vehicle Entry & QR Ticket*
-1. Normalize and enter the driver's registration plate (`^[A-Z0-9]{4,12}$`). Do not guess the vehicle type; explicitly select **Two-Wheeler**, **Four-Wheeler**, or **Electric Vehicle**.
+1. Normalize and validate the driver's registration plate (Indian Standard, Legacy, or Bharat Series formats; spaces/hyphens normalized automatically without mutating illegal characters). Explicitly select **Two-Wheeler**, **Four-Wheeler**, or **Electric Vehicle**.
 2. Select the active **Parking Location** and **Entry Gate** (leave Preferred Bay empty for automatic compatible selection).
 3. Submit **Authorize Entry & Issue QR Ticket**.
 4. **Automated Poka-Yoke Controls:**
    - Rejects blacklisted plates (`403 VEHICLE_BLACKLISTED`) and already-parked vehicles (`409 DUPLICATE_ACTIVE_SESSION`).
    - Checks active location permits (`Permit`) and confirmed reservations (`CONFIRMED`).
    - Atomically claims a compatible `AVAILABLE` slot (`updateMany` where `status = 'AVAILABLE'`). Concurrent double-claim attempts fail safely with `409 SLOT_CONFLICT`.
-5. **Output:** Unique `ParkingSession` (`SES-...`), signed QR `Ticket` (`TKT-...`), `SlotStatusHistory` (`AVAILABLE → OCCUPIED`), and printable QR ticket.
+5. **Output:** Unique `ParkingSession` (`SES-...`), signed QR `Ticket` (`TKT-...`), `SlotStatusHistory` (`AVAILABLE → OCCUPIED`), and a print-formatted QR ticket via **Print QR Ticket**.
 
 ---
 
@@ -44,7 +44,7 @@
 ---
 
 ### SOP-03: Vehicle Exit Verification, Dynamic Billing & Bay Release
-- **Responsible Roles:** Exit Operator, Cashier, Parking Supervisor (overrides)
+- **Responsible Roles:** Cashier (exclusive Entry & Exit QR Console & payment collection)
 - **Workspace:** `/dashboard/entry-exit` & `/dashboard/billing`
 1. Scan the customer's QR pass using camera/handheld scanner OR type the Ticket Code (`TKT-...`) / Registration Number in **Lookup Session**.
 2. **Guard:** Closed sessions (`CLOSED` / `EXCEPTION_CLOSED`) immediately reject with `409 SESSION_ALREADY_CLOSED` to block ticket reuse.
@@ -56,7 +56,7 @@
 ---
 
 ### SOP-04: Maker-Checker Refunds & Cashier Shift Closing
-- **Responsible Roles:** Cashier / Exit Operator (Maker), Finance Officer / Manager / Admin (Checker)
+- **Responsible Roles:** Cashier (Maker), Finance Officer / Manager / Admin (Checker)
 - **Workspace:** `/dashboard/billing` & `/dashboard/staff`
 1. To initiate a refund: select a `SUCCESS` payment in **Billing & Cashier**, enter refund amount (`<= remaining refundable balance`), and enter reason.
 2. **Dual-Control Separation:** The requester cannot approve or reject their own refund (`403 MAKER_CHECKER_VIOLATION`). A second authorized approver reviews and marks `APPROVED` (atomically setting Refund `PROCESSED`, Payment `REFUNDED`, Bill `REFUNDED`) or `REJECTED`.
@@ -65,7 +65,7 @@
 ---
 
 ### SOP-05: Customer Complaints, Escalation & Case Closure
-- **Responsible Roles:** Customer, Entry/Exit Operator, Attendant, Maintenance Staff, Supervisor, Manager
+- **Responsible Roles:** Customer (own cases only), Valet, Parking Attendant, Maintenance Staff, Supervisor, Manager
 - **Workspace:** `/dashboard/complaints`
 1. Log complaint linked to the exact **Parking Location** (`LOC-MAIN` / `LOC-NORTH`), category, priority (`LOW`–`URGENT`), subject, and description.
 2. Staff within that location scope post timestamped investigation notes (`ComplaintUpdate`) and transition status (`OPEN → ASSIGNED → IN_PROGRESS → RESOLVED → CLOSED`).

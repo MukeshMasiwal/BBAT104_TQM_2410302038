@@ -19,7 +19,7 @@ ParkFlow TQM transforms an isolated baseline parking logbook into a **process-st
 
 ```mermaid
 flowchart TD
-    A[Public Portal: Live Bay Counts & Tariffs] --> B[Role-Based Sign-In / 14 RBAC Roles]
+    A[Public Portal: Locations & Tariffs] --> B[Role-Based Sign-In / 13 RBAC Roles]
     B --> C{Authorized Scope & Permission Check}
     C -->|Global Super Admin| D[Platform Control Centre: Locations, Area Admins, Config, Audit]
     C -->|Area Super Admin| E[Area Console: Scoped Locations, Staff, Tariffs, Defects]

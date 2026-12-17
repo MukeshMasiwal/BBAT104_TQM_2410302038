@@ -12,7 +12,7 @@ const Q10_FEATURES = [
     location: "README.md (GitHub Repository Root)",
     href: null,
     status: "Maintained & Verified",
-    detail: "Collapsible setup guides, system & ER diagrams, 14-role quick table, TQM traceability & troubleshooting.",
+    detail: "Collapsible setup guides, system & ER diagrams, 13-role quick table, TQM traceability & troubleshooting.",
   },
   {
     feature: "2. Comprehensive User Manual",
@@ -26,7 +26,7 @@ const Q10_FEATURES = [
     location: "/dashboard/help",
     href: "/dashboard/help",
     status: "Live Interactive UI",
-    detail: "Searchable 14-FAQ knowledge base, 14-role Quick-Guide selector, and error-code recovery playbook.",
+    detail: "Searchable 14-FAQ knowledge base, 13-role Quick-Guide selector, and error-code recovery playbook.",
   },
   {
     feature: "4. About Project Page",
@@ -48,7 +48,8 @@ const VERSION_HISTORY = [
   { version: "v1.0", date: "2026-12-16", summary: "Initial 10 SRS modules, Neon PostgreSQL schema, 13 RBAC roles & core workflows." },
   { version: "v2.0", date: "2026-12-16", summary: "Phase-2 audit, shadcn/ui components, Help/About screens & Q10 baseline documentation." },
   { version: "v3.0", date: "2026-12-16", summary: "Multi-level Global & Area Super Admin hierarchy (14 RBAC roles) & server-side scope isolation." },
-  { version: "v3.1", date: "2026-12-17", summary: "BBAT104 Q10 Quality Audit completion: CAPA workflow, SOP-01..09, SIPOC/CTQ/FMEA/PDCA & 14-role Help." },
+  { version: "v3.1", date: "2026-12-17", summary: "BBAT104 Q10 Quality Audit completion: CAPA workflow, SOP-01..09, SIPOC/CTQ/FMEA/PDCA & Role Help." },
+  { version: "v3.2", date: "2026-12-17", summary: "RBAC security & UX hardening: Cashier-owned Entry/Exit QR console with ticket printing, unified Valet role (13 RBAC roles), strict customer ownership isolation, Indian vehicle validation & Global Admin provisioning." },
 ];
 
 export default async function AboutPage() {
@@ -103,7 +104,7 @@ export default async function AboutPage() {
               <p>
                 Built with Next.js 16 (App Router, TypeScript), Tailwind CSS, shadcn/ui components,
                 Prisma ORM, and Neon PostgreSQL. Implements all 10 SRS modules (M01–M10), Multi-Level
-                Administration, <strong>14 RBAC roles</strong>, House of Quality (H1–H12) traceability,
+                Administration, <strong>13 RBAC roles</strong>, House of Quality (H1–H12) traceability,
                 Poka-Yoke concurrency &amp; duplicate-entry guards, maker-checker refund controls, and
                 tamper-resistant audit logging.
               </p>

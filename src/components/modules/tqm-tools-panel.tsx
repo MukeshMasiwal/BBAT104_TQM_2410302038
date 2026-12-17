@@ -13,7 +13,7 @@ const SIPOC_ROWS = [
     input: "Vehicle plate, category (2W/4W/EV), permit/booking",
     process: "1. Gate Entry, Plate Check & Compatible Bay Lock",
     output: "Allocated bay, active session & QR ticket",
-    customer: "Drivers & Entry Operators",
+    customer: "Drivers & Cashiers",
   },
   {
     supplier: "Reservation Desk / Facility Setup",
@@ -42,7 +42,7 @@ const CTQ_METRICS = [
   { driver: "Zero Double Allocation", need: "Fast & exclusive bay claim", ctq: "Double-slot race failures", target: "0 conflicts persisted" },
   { driver: "Billing Integrity", need: "Predictable grace/cap/waiver pricing", ctq: "Billing & duplicate payment variance", target: "0 duplicate receipts" },
   { driver: "Controlled Gate Security", need: "Pay-before-exit enforcement", ctq: "Unauthorized unpaid exits", target: "0 unapproved overrides" },
-  { driver: "Q10 Process Clarity", need: "Role-accurate operational manuals", ctq: "Documented SOP & FAQ coverage", target: "14/14 roles mapped" },
+  { driver: "Q10 Process Clarity", need: "Role-accurate operational manuals", ctq: "Documented SOP & FAQ coverage", target: "13/13 roles mapped" },
 ];
 
 export const PROCESS_FMEA_ROWS = [

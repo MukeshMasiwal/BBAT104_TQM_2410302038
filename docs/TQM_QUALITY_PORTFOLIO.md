@@ -11,9 +11,9 @@
 
 | Suppliers | Inputs | Process (5 Core Stages) | Outputs | Customers |
 | :--- | :--- | :--- | :--- | :--- |
-| Drivers, Walk-in Commuters, Pass Holders | Registration Plate, Vehicle Class (`2W`/`4W`/`EV`), Permit/Booking ID | **1. Identification & Entry Validation** (`SOP-01`) | Validated Vehicle Record, Blacklist & Active-Stay Clearance | Drivers, Entry Operators |
+| Drivers, Walk-in Commuters, Pass Holders | Registration Plate, Vehicle Class (`2W`/`4W`/`EV`), Permit/Booking ID | **1. Identification & Entry Validation** (`SOP-01`) | Validated Vehicle Record, Blacklist & Active-Stay Clearance | Drivers, Cashiers |
 | Facility Admin, Zone Controllers, Floor Maps | Floor/Zone Capacity, Bay Compatibility, Fault Status | **2. Compatible Bay Allocation** (`SOP-01`, `SOP-02`) | Atomic Occupied Bay Lock, `SlotStatusHistory` | Drivers, Parking Attendants |
-| Entry Gate Operators, Reservation Desk | Allocation Lock, Timestamp, `AUTH_SECRET` HMAC | **3. QR Issuance & Stay Tracking** (`M03`) | Unique `ParkingSession`, Signed QR Ticket | Drivers, Exit Operators |
+| Cashiers, Reservation Desk | Allocation Lock, Timestamp, `AUTH_SECRET` HMAC | **3. QR Issuance & Stay Tracking** (`M03`) | Unique `ParkingSession`, Signed Printable QR Ticket | Drivers, Cashiers |
 | Rate Engine, Exit Scanners, Cashiers, Finance Officers | QR Pass/Plate, Exit Timestamp, Lost-Ticket Flag, Method (`CASH`/`UPI`/`CARD`) | **4. Fee Calculation, Settlement & Release** (`SOP-03`, `SOP-04`) | Taxed Bill, Idempotent Receipt, Released Bay (`AVAILABLE`) | Drivers, Cashiers, Finance |
 | Maintenance Crew, Auditors, Site Admins | Equipment Faults, Customer Complaints, Operational Logs | **5. Quarantine, CAPA & Quality Review** (`SOP-06`..`SOP-09`) | Safe Quarantined Bays, Verified CAPA, Audit Logs & KPIs | Supervisors, Auditors, Management |
 
@@ -61,7 +61,7 @@ From `HOQ_and_Benchmarking.xlsx` (44 Stakeholder WHATs × 12 Engineering HOWs):
 
 | Rank | HOW Code | Technical Requirement | HOQ Score | % Weight | Q10 / Operational Controls |
 | :---: | :---: | :--- | :---: | :---: | :--- |
-| **#1** | **H8** | Roles, Approvals & Audit Trail | `989` | `13.6%` | 14 RBAC roles, Global/Area isolation, Maker-Checker refunds, AuditLog |
+| **#1** | **H8** | Roles, Approvals & Audit Trail | `989` | `13.6%` | 13 RBAC roles, Global/Area & Customer isolation, Maker-Checker refunds, AuditLog |
 | **#2** | **H12** | Complaints, Incidents & Support | `936` | `12.9%` | Location-scoped complaint lifecycle & Help Center escalation guide |
 | **#3** | **H7** | Payments, Refunds & Reconciliation | `704` | `9.7%` | Idempotent `collectPayment`, sequential receipts, shift closing variance |
 | **#4** | **H2** | Live Slot Availability & Allocation | `702` | `9.7%` | Atomic CAS bay locking, visual slot map, category matching |

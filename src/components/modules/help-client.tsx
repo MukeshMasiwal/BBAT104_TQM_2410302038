@@ -43,7 +43,7 @@ const FAQS: FaqEntry[] = [
     category: "Entry & Exit",
     question: "How does automatic slot allocation prevent double booking?",
     answer:
-      "During vehicle entry, ParkFlow uses an atomic compare-and-swap slot lock inside a database transaction alongside a unique active-slot constraint. If two entry operators attempt to claim the same bay simultaneously, only one succeeds and the second operator receives a slot conflict alert or is assigned the next compatible available bay.",
+      "During vehicle entry, ParkFlow uses an atomic compare-and-swap slot lock inside a database transaction alongside a unique active-slot constraint. If two cashiers attempt to claim the same bay simultaneously, only one succeeds and the second receives a slot conflict alert or is assigned the next compatible available bay.",
   },
   {
     id: "faq-2",
@@ -113,7 +113,7 @@ const FAQS: FaqEntry[] = [
     category: "Security, RBAC & Multi-Area",
     question: "How are role permissions and multi-area boundaries enforced?",
     answer:
-      "All 14 RBAC roles are enforced server-side on every page and operation using requirePermission plus location/zone scope checks. For example, Area Super Admin Main cannot inspect or alter North Hub bookings, tariffs, complaints, or TQM defects—cross-area requests are denied with HTTP 403.",
+      "All 13 RBAC roles are enforced server-side on every page and operation using requirePermission plus location/zone and customer ownership checks. Entry & Exit (QR) is exclusively restricted to Cashier; Customers only see their own vehicles, sessions, reservations, and complaints; and facility/area Admins cannot inspect or alter another facility's records (HTTP 403).",
   },
   {
     id: "faq-12",
@@ -134,7 +134,7 @@ const FAQS: FaqEntry[] = [
     category: "TQM Quality & Customer",
     question: "What can Customers / Drivers do from their portal account?",
     answer:
-      "Signed-in Customers can view live bay capacity and location tariffs, register or update their vehicles, book advance capacity-checked reservations, inspect their billing receipts, and file support complaints.",
+      "Signed-in Customers can view available parking slots (All / Available filters), register and manage their own vehicles with Indian plate validation, book capacity-checked reservations using only their own vehicles, inspect their own parking sessions and billing receipts, and file or track their own support complaints.",
   },
 ];
 
@@ -173,50 +173,44 @@ const ROLE_SOP_GUIDES: Record<
   SUPER_ADMIN: {
     workspace: "/dashboard/platform",
     sopCode: "SOP-07",
-    summary: "Provision parking locations, zones, and Area Super Admins; oversee platform-wide audits, configurations, and health.",
+    summary: "Provision parking locations, zones, Global Super Admins, and Area Super Admins; oversee platform-wide audits, configurations, and consolidated reports.",
     escalation: "Final platform authority (cannot delete last active Global Super Admin).",
   },
   AREA_SUPER_ADMIN: {
     workspace: "/dashboard/area-admin",
     sopCode: "SOP-07",
-    summary: "Manage assigned parking locations/zones, scoped staff, local tariffs, and area financial/audit reports.",
+    summary: "Manage assigned parking locations/zones, scoped staff, local tariffs, facility alerts, and area financial/audit reports.",
     escalation: "Escalate cross-site or global permission changes to Global Super Admin.",
   },
   ADMIN: {
     workspace: "/dashboard/admin",
     sopCode: "SOP-07 / SOP-08",
-    summary: "Manage user accounts, toggle operational status, configure device keys, and inspect immutable audit trails.",
+    summary: "Manage assigned facility accounts, monitor facility-specific administrative alerts, configure device keys, and inspect scoped audit trails.",
     escalation: "Escalate platform-wide tenant/scope rules to Global Super Admin.",
   },
   PARKING_MANAGER: {
     workspace: "/dashboard/reports",
     sopCode: "SOP-03 / SOP-04 / SOP-09",
-    summary: "Monitor capacity & revenue trends, approve tariffs/refunds, review TQM KPIs, and oversee CAPA closures.",
+    summary: "Monitor capacity & revenue trends, review recent sessions, approve tariffs/refunds, review TQM KPIs, and oversee CAPA closures.",
     escalation: "Escalate systemic equipment or staffing issues to Area/Global Admin.",
   },
   PARKING_SUPERVISOR: {
-    workspace: "/dashboard/entry-exit",
-    sopCode: "SOP-01 / SOP-06",
-    summary: "Approve exceptional exits, verify repaired maintenance slots before reopening, and oversee shift handovers.",
+    workspace: "/dashboard/maintenance",
+    sopCode: "SOP-06",
+    summary: "Verify repaired maintenance slots before reopening, approve shift/reservation/refund exceptions, and oversee daily floor operations.",
     escalation: "Escalate disputed refunds or policy overrides to Parking Manager.",
   },
-  ENTRY_OPERATOR: {
-    workspace: "/dashboard/entry-exit",
-    sopCode: "SOP-01",
-    summary: "Normalize registration plates, verify vehicle class, trigger atomic slot allocation, and hand over QR ticket.",
-    escalation: "Escalate bay conflicts or blacklisted vehicles to Parking Supervisor.",
-  },
-  EXIT_OPERATOR: {
-    workspace: "/dashboard/entry-exit",
-    sopCode: "SOP-03",
-    summary: "Scan QR pass or plate, verify PAID status, handle lost-ticket flags, and authorize exit to release slot.",
-    escalation: "Escalate unpaid exit holds to Cashier or Parking Supervisor.",
+  VALET: {
+    workspace: "/dashboard/facility",
+    sopCode: "SOP-02 / SOP-06",
+    summary: "Guide vehicles to allocated bays, assist drivers with parking and retrieval, update bay status on the slot map, and report equipment or vehicle incidents (no Cashier billing or QR console access).",
+    escalation: "Escalate billing/QR entry issues to Cashier and bay hazards to Maintenance Staff & Supervisor.",
   },
   CASHIER: {
-    workspace: "/dashboard/billing",
-    sopCode: "SOP-03 / SOP-04",
-    summary: "Generate bills, settle Cash/UPI/Card transactions idempotently, issue sequential receipts, and reconcile shift closing.",
-    escalation: "Submit refund requests for dual-control sign-off by Finance Officer.",
+    workspace: "/dashboard/entry-exit",
+    sopCode: "SOP-01 / SOP-03 / SOP-04",
+    summary: "Operate the Entry & Exit (QR) console: register arrivals, print QR parking tickets, generate bills, collect Cash/UPI/Card payments idempotently, verify exits, release slots, and reconcile shift closing.",
+    escalation: "Submit refund requests for dual-control sign-off by Finance Officer or Parking Manager.",
   },
   PARKING_ATTENDANT: {
     workspace: "/dashboard/facility",
@@ -259,7 +253,7 @@ const ROLE_SOP_GUIDES: Record<
 export function HelpClient({ userRoles = [] }: { userRoles?: RoleCode[] }) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string>("ALL");
-  const [selectedRole, setSelectedRole] = useState<RoleCode>(userRoles[0] ?? "ENTRY_OPERATOR");
+  const [selectedRole, setSelectedRole] = useState<RoleCode>(userRoles[0] ?? "CASHIER");
   const roleGuide = ROLE_SOP_GUIDES[selectedRole];
 
   const filteredFaqs = FAQS.filter((f) => {
@@ -278,7 +272,7 @@ export function HelpClient({ userRoles = [] }: { userRoles?: RoleCode[] }) {
         <AlertTitle>Q10 Quality Goal: Documentation &amp; Operational Help</AlertTitle>
         <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
           <span>
-            Operational SOP guide for all 14 roles. Offline manuals reside in{" "}
+            Operational SOP guide for all 13 roles. Offline manuals reside in{" "}
             <code>docs/USER_MANUAL.md</code>, <code>docs/SOP_MANUAL.md</code>, and{" "}
             <code>docs/TQM_QUALITY_PORTFOLIO.md</code>.
           </span>
@@ -323,7 +317,7 @@ export function HelpClient({ userRoles = [] }: { userRoles?: RoleCode[] }) {
         <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <CardTitle className="flex items-center gap-2">
             <Compass className="h-4 w-4 text-blue-600" />
-            <span>Interactive Role Quick-Guide (14 RBAC Roles)</span>
+            <span>Interactive Role Quick-Guide (13 RBAC Roles)</span>
           </CardTitle>
           <select
             aria-label="Select role quick guide"

@@ -137,29 +137,22 @@ erDiagram
 
 ---
 
-## 6. Evaluation Demo Accounts (14 RBAC Roles — 15 Seeded Logins)
+## 6. Evaluation Demo Accounts (13 RBAC Roles — 8 Active Demo Login Shortcuts)
 
 <details>
-<summary><strong>Click to view all 14 Role Credentials (Development & Academic Evaluation Only)</strong></summary>
+<summary><strong>Click to view the 8 Active Evaluation Demo Roles</strong></summary>
 
-> **Security Note:** Seeded credentials are strictly for local/academic demonstration (`npx prisma db seed` protects existing users via `upsert`).
+> **Security Note:** Demo login cards on `/login` authenticate server-side via `/api/auth/demo-login` without embedding credentials in frontend source code. Other legitimate RBAC roles (such as Area Super Admin, Parking Attendant, Reservation Officer, Finance Officer, and Auditor) remain active in the database and can sign in via the standard email/password form.
 
-| # | Role | Email | Password | Scope |
+| # | Role | Role Code | Demo Email | Primary Scope |
 | :-: | :--- | :--- | :--- | :--- |
-| 1 | Global Super Admin (`SUPER_ADMIN`) | `superadmin@parkflow.local` | `Admin@123` | `GLOBAL` |
-| 2 | Area Super Admin (`AREA_SUPER_ADMIN`) | `area.main@parkflow.local` | `Admin@123` | `LOC-MAIN` |
-| 3 | Area Super Admin (`AREA_SUPER_ADMIN`) | `area.north@parkflow.local` | `Admin@123` | `LOC-NORTH` |
-| 4 | Admin (`ADMIN`) | `admin@parkflow.local` | `Admin@123` | Site Ops |
-| 5 | Parking Manager | `manager@parkflow.local` | `Staff@123` | Site Ops |
-| 6 | Parking Supervisor | `supervisor@parkflow.local` | `Staff@123` | Site Ops |
-| 7 | Security / Entry Operator | `entry@parkflow.local` | `Staff@123` | Gate Entry |
-| 8 | Exit Operator | `exit@parkflow.local` | `Staff@123` | Gate Exit |
-| 9 | Cashier | `cashier@parkflow.local` | `Staff@123` | Billing |
-| 10 | Parking Attendant | `attendant@parkflow.local` | `Staff@123` | Facility Map |
-| 11 | Reservation Officer | `reservation@parkflow.local` | `Staff@123` | Bookings |
-| 12 | Maintenance Staff | `maintenance@parkflow.local` | `Staff@123` | Assets & WO |
-| 13 | Accounts / Finance Officer | `finance@parkflow.local` | `Staff@123` | Refunds & CSV |
-| 14 | Auditor / Quality Officer | `auditor@parkflow.local` | `Staff@123` | TQM & Audit |
-| 15 | Customer / Driver | `customer@parkflow.local` | `Customer@123` | Portal Self-Service |
+| 1 | Global Super Admin | `SUPER_ADMIN` | `superadmin@parkflow.local` | Global Control Centre, Global/Area Admin Provisioning & Platform Audits |
+| 2 | Admin | `ADMIN` | `admin@parkflow.local` | Facility Administration, Scoped Alerts & Audits (`LOC-MAIN`) |
+| 3 | Parking Manager | `PARKING_MANAGER` | `manager@parkflow.local` | Operations, Tariffs, Reports & TQM Oversight |
+| 4 | Parking Supervisor | `PARKING_SUPERVISOR` | `supervisor@parkflow.local` | Shift Oversight, Reopen Verification & Approvals |
+| 5 | Cashier | `CASHIER` | `cashier@parkflow.local` | Exclusive Entry & Exit (QR) Console, Ticket Printing, Billing & Shift Closing |
+| 6 | Valet | `VALET` | `valet@parkflow.local` | Vehicle Guidance, Slot Map Operations & Fault/Incident Reporting |
+| 7 | Maintenance Staff | `MAINTENANCE_STAFF` | `maintenance@parkflow.local` | Assets, Fault Quarantine & Work Orders |
+| 8 | Customer / Driver | `CUSTOMER` | `customer@parkflow.local` | Own Vehicles, Own Reservations/Permits, Own Sessions & Own Support Cases |
 
 </details>
