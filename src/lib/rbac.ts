@@ -31,10 +31,9 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   ADMIN: "Admin",
   PARKING_MANAGER: "Parking Manager",
   PARKING_SUPERVISOR: "Parking Supervisor",
-  ENTRY_OPERATOR: "Security / Entry Operator",
-  EXIT_OPERATOR: "Exit Operator",
+  VALET: "Valet",
   CASHIER: "Cashier",
-  PARKING_ATTENDANT: "Parking Attendant / Valet",
+  PARKING_ATTENDANT: "Parking Attendant",
   RESERVATION_OFFICER: "Reservation Officer",
   MAINTENANCE_STAFF: "Maintenance Staff",
   FINANCE_OFFICER: "Accounts / Finance Officer",
@@ -58,8 +57,14 @@ const ALL_ACTIONS: ActionType[] = [
 ];
 
 /**
- * Canonical 14-role least-privilege RBAC matrix enforcing TQM governance & separation of duties.
- * - Multi-level admins (`SUPER_ADMIN` global vs `AREA_SUPER_ADMIN` zone/location-scoped) are
+ * Canonical 13-role least-privilege RBAC matrix enforcing TQM governance & separation of duties:
+ * - Entry & Exit (QR) console (`M03_ENTRY_EXIT`) is exclusively operated by `CASHIER`.
+ * - Unified `VALET` role replaces legacy Entry/Exit Operator roles with bay guidance & fault reporting
+ *   only (no Cashier billing/QR console privileges).
+ * - Global Super Admin (`SUPER_ADMIN`) governs platform-wide locations, global/area admins, reports,
+ *   TQM quality, and audits — without facility-level Staff & Shifts (`M06_STAFF`), Billing & Cashier
+ *   (`M05_BILLING`), or Entry/Exit QR (`M03_ENTRY_EXIT`) consoles.
+ * - Multi-level admins (`SUPER_ADMIN` global vs `AREA_SUPER_ADMIN` / facility `ADMIN` scoped) are
  *   further constrained by `src/lib/scope.ts` (`getUserScopeContext`).
  * - Financial maker-checker rules disallow self-approval even when a role carries `approve`.
  */
@@ -67,10 +72,7 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   SUPER_ADMIN: {
     M01_CUSTOMERS: ALL_ACTIONS,
     M02_FACILITY: ALL_ACTIONS,
-    M03_ENTRY_EXIT: ALL_ACTIONS,
     M04_RESERVATIONS: ALL_ACTIONS,
-    M05_BILLING: ALL_ACTIONS,
-    M06_STAFF: ALL_ACTIONS,
     M07_MAINTENANCE: ALL_ACTIONS,
     M08_REPORTS: ALL_ACTIONS,
     M09_COMPLAINTS: ALL_ACTIONS,
@@ -80,7 +82,6 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   AREA_SUPER_ADMIN: {
     M01_CUSTOMERS: ["view", "create", "edit", "export"],
     M02_FACILITY: ["view", "create", "edit", "approve"],
-    M03_ENTRY_EXIT: ["view", "create", "edit", "approve", "export"],
     M04_RESERVATIONS: ["view", "create", "edit", "delete", "approve"],
     M05_BILLING: ["view", "create", "edit", "approve", "export", "manage_finance"],
     M06_STAFF: ["view", "create", "edit", "approve", "manage_users"],
@@ -93,7 +94,6 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   ADMIN: {
     M01_CUSTOMERS: ["view", "create", "edit", "delete", "export"],
     M02_FACILITY: ["view", "create", "edit", "delete", "approve"],
-    M03_ENTRY_EXIT: ["view", "create", "edit", "approve", "export"],
     M04_RESERVATIONS: ["view", "create", "edit", "delete", "approve"],
     M05_BILLING: ["view", "create", "edit", "approve", "export", "manage_finance"],
     M06_STAFF: ["view", "create", "edit", "approve", "manage_users"],
@@ -106,7 +106,6 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   PARKING_MANAGER: {
     M01_CUSTOMERS: ["view", "create", "edit", "export"],
     M02_FACILITY: ["view", "create", "edit", "approve"],
-    M03_ENTRY_EXIT: ["view", "approve", "export"],
     M04_RESERVATIONS: ["view", "create", "edit", "approve"],
     M05_BILLING: ["view", "approve", "export", "manage_finance"],
     M06_STAFF: ["view", "create", "edit", "approve"],
@@ -118,7 +117,6 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   PARKING_SUPERVISOR: {
     M01_CUSTOMERS: ["view", "create", "edit"],
     M02_FACILITY: ["view", "edit", "approve"],
-    M03_ENTRY_EXIT: ["view", "create", "edit", "approve"],
     M04_RESERVATIONS: ["view", "edit", "approve"],
     M05_BILLING: ["view", "approve"],
     M06_STAFF: ["view", "create", "edit", "approve"],
@@ -127,30 +125,21 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
     M09_COMPLAINTS: ["view", "create", "edit", "approve"],
     TQM_QUALITY: ["view", "create"],
   },
-  ENTRY_OPERATOR: {
-    M01_CUSTOMERS: ["view", "create"],
-    M02_FACILITY: ["view"],
-    M03_ENTRY_EXIT: ["view", "create"],
-    M04_RESERVATIONS: ["view"],
-    M09_COMPLAINTS: ["view", "create"],
-  },
-  EXIT_OPERATOR: {
+  VALET: {
     M01_CUSTOMERS: ["view"],
-    M02_FACILITY: ["view"],
-    M03_ENTRY_EXIT: ["view", "create", "edit"],
-    M05_BILLING: ["view", "create"],
+    M02_FACILITY: ["view", "edit"],
+    M07_MAINTENANCE: ["view", "create"],
     M09_COMPLAINTS: ["view", "create"],
   },
   CASHIER: {
     M01_CUSTOMERS: ["view"],
-    M03_ENTRY_EXIT: ["view"],
+    M03_ENTRY_EXIT: ["view", "create", "edit"],
     M05_BILLING: ["view", "create", "manage_finance"],
     M06_STAFF: ["view", "edit"],
     M08_REPORTS: ["view", "access_reports"],
   },
   PARKING_ATTENDANT: {
     M02_FACILITY: ["view", "edit"],
-    M03_ENTRY_EXIT: ["view"],
     M07_MAINTENANCE: ["view", "create"],
     M09_COMPLAINTS: ["view", "create"],
   },
@@ -173,7 +162,6 @@ export const PERMISSION_MATRIX: RolePermissionMap = {
   AUDITOR: {
     M01_CUSTOMERS: ["view"],
     M02_FACILITY: ["view"],
-    M03_ENTRY_EXIT: ["view"],
     M04_RESERVATIONS: ["view"],
     M05_BILLING: ["view", "export"],
     M06_STAFF: ["view"],
@@ -227,4 +215,16 @@ export function isGlobalSuperAdmin(roles: RoleCode[]): boolean {
 
 export function isAreaSuperAdmin(roles: RoleCode[]): boolean {
   return roles.includes("AREA_SUPER_ADMIN");
+}
+
+export function isCustomerOnly(roles: RoleCode[]): boolean {
+  return roles.length > 0 && roles.every((r) => r === "CUSTOMER");
+}
+
+/**
+ * Recent parking sessions belonging to other customers are restricted to
+ * Cashier, Parking Manager, and Admin (facility-scoped).
+ */
+export function canViewAllParkingSessions(roles: RoleCode[]): boolean {
+  return roles.some((r) => r === "CASHIER" || r === "PARKING_MANAGER" || r === "ADMIN");
 }

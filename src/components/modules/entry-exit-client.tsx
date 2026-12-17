@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { formatCurrency, formatDuration } from "@/lib/utils";
+import { formatCurrency, formatDuration, validateVehicleRegistration } from "@/lib/utils";
 import { QrCameraScanner } from "@/components/modules/qr-camera-scanner";
 import { QrCode, Search, Printer, CheckCircle2, AlertCircle, LogIn, LogOut, Camera } from "lucide-react";
 
@@ -30,21 +30,35 @@ export function EntryExitClient({
 
   // Entry state
   const [regNo, setRegNo] = useState("");
-  const [categoryId, setCategoryId] = useState(vehicleCategories[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useState("");
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const [gateId, setGateId] = useState(
-    gates.find((g) => g.type === "ENTRY" || g.type === "BIDIRECTIONAL")?.id ?? ""
+    gates.find(
+      (g) =>
+        g.locationId === (locations[0]?.id ?? "") &&
+        (g.type === "ENTRY" || g.type === "BIDIRECTIONAL")
+    )?.id ?? ""
   );
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [entryLoading, setEntryLoading] = useState(false);
   const [entryError, setEntryError] = useState("");
   const [issuedTicket, setIssuedTicket] = useState<{
-    session: { sessionCode: string; entryTime: string };
-    ticket: { ticketCode: string; qrPayload: string };
-    slot: { slotNumber: string };
+    session: { id: string; sessionCode: string; entryTime: string };
+    ticket: { id: string; ticketCode: string; qrPayload: string };
+    slot: {
+      slotNumber: string;
+      zone?: {
+        name?: string;
+        code?: string;
+        floor?: {
+          name?: string;
+          location?: { name: string; code: string };
+        };
+      };
+    };
     vehicle: { registrationNumber: string };
-    category: { name: string };
+    category: { name: string; code?: string };
     qrDataUrl: string;
   } | null>(null);
 
@@ -89,13 +103,24 @@ export function EntryExitClient({
     e.preventDefault();
     setEntryError("");
     setIssuedTicket(null);
+
+    const plateCheck = validateVehicleRegistration(regNo);
+    if (!plateCheck.valid) {
+      setEntryError(plateCheck.error || "Invalid vehicle registration number format.");
+      return;
+    }
+    if (!categoryId) {
+      setEntryError("Please select the vehicle category.");
+      return;
+    }
+
     setEntryLoading(true);
     try {
       const res = await fetch("/api/sessions/entry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          registrationNumber: regNo,
+          registrationNumber: plateCheck.normalized,
           vehicleCategoryId: categoryId,
           locationId,
           gateId: gateId || undefined,
@@ -105,6 +130,7 @@ export function EntryExitClient({
       });
       const data = await res.json();
       if (!res.ok) {
+        setIssuedTicket(null);
         setEntryError(data.error || "Entry failed");
         return;
       }
@@ -113,6 +139,7 @@ export function EntryExitClient({
       setCustomerName("");
       setCustomerPhone("");
     } catch {
+      setIssuedTicket(null);
       setEntryError("Network error while creating entry");
     } finally {
       setEntryLoading(false);
@@ -227,9 +254,17 @@ export function EntryExitClient({
     }
   }
 
+  const entryGatesForLocation = gates.filter(
+    (g) =>
+      g.locationId === locationId &&
+      (g.type === "ENTRY" || g.type === "BIDIRECTIONAL")
+  );
+
+  const selectedLocationObj = locations.find((l) => l.id === locationId);
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <div className="no-print flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <Button
           variant={tab === "entry" ? "primary" : "outline"}
           onClick={() => setTab("entry")}
@@ -251,8 +286,8 @@ export function EntryExitClient({
       </div>
 
       {tab === "entry" && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card>
+        <div className="grid gap-6 lg:grid-cols-2 print:block">
+          <Card className="no-print">
             <CardHeader>
               <CardTitle>Register Vehicle Entry</CardTitle>
             </CardHeader>
@@ -273,8 +308,11 @@ export function EntryExitClient({
                     required
                     value={regNo}
                     onChange={(e) => setRegNo(e.target.value.toUpperCase())}
-                    placeholder="e.g. DL01AB1234"
+                    placeholder="e.g. DL01AB1234 or 22BH1234AA"
                   />
+                  <p className="text-[11px] text-slate-500">
+                    Supports Indian Standard (DL01AB1234), Legacy (MH011234 / DEB1234), and Bharat Series (22BH1234AA).
+                  </p>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -282,10 +320,12 @@ export function EntryExitClient({
                     <label className="text-xs font-medium text-slate-700">Vehicle Category *</label>
                     <select
                       required
+                      aria-label="Vehicle Category"
                       value={categoryId}
                       onChange={(e) => setCategoryId(e.target.value)}
                       className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
                     >
+                      <option value="">Select vehicle category...</option>
                       {vehicleCategories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -298,8 +338,18 @@ export function EntryExitClient({
                     <label className="text-xs font-medium text-slate-700">Parking Location *</label>
                     <select
                       required
+                      aria-label="Parking Location"
                       value={locationId}
-                      onChange={(e) => setLocationId(e.target.value)}
+                      onChange={(e) => {
+                        const nextLoc = e.target.value;
+                        setLocationId(nextLoc);
+                        const matchingGate = gates.find(
+                          (g) =>
+                            g.locationId === nextLoc &&
+                            (g.type === "ENTRY" || g.type === "BIDIRECTIONAL")
+                        );
+                        setGateId(matchingGate?.id ?? "");
+                      }}
                       className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
                     >
                       {locations.map((l) => (
@@ -314,18 +364,17 @@ export function EntryExitClient({
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-slate-700">Entry Gate</label>
                   <select
+                    aria-label="Entry Gate"
                     value={gateId}
                     onChange={(e) => setGateId(e.target.value)}
                     className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
                   >
                     <option value="">Auto / Default Gate</option>
-                    {gates
-                      .filter((g) => g.type === "ENTRY" || g.type === "BIDIRECTIONAL")
-                      .map((g) => (
-                        <option key={g.id} value={g.id}>
-                          {g.name} ({g.code})
-                        </option>
-                      ))}
+                    {entryGatesForLocation.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.code})
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -355,52 +404,110 @@ export function EntryExitClient({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
+          <Card className="print:border-0 print:shadow-none">
+            <CardHeader className="no-print">
               <CardTitle>Issued QR Parking Ticket</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="print:p-0">
               {issuedTicket ? (
                 <div className="space-y-4 text-center">
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
+                  <div className="no-print inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 border border-emerald-200">
                     <CheckCircle2 className="h-3.5 w-3.5" /> Entry Authorized
                   </div>
-                  <div className="flex justify-center">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={issuedTicket.qrDataUrl}
-                      alt="Parking Ticket QR Code"
-                      className="h-44 w-44 rounded-lg border border-slate-200 p-2 bg-white"
-                    />
+
+                  {/* Clean Printable QR Ticket Container */}
+                  <div
+                    id="printable-qr-ticket"
+                    data-testid="printable-qr-ticket"
+                    className="rounded-xl border border-slate-300 bg-white p-5 text-center space-y-4 mx-auto max-w-sm"
+                  >
+                    <div className="border-b border-dashed border-slate-300 pb-3">
+                      <div className="inline-flex items-center justify-center gap-2">
+                        <span className="inline-flex h-7 w-7 items-center justify-center rounded bg-slate-900 text-white text-xs font-bold">
+                          PF
+                        </span>
+                        <div className="text-left">
+                          <div className="text-sm font-bold text-slate-900 leading-tight">
+                            ParkFlow TQM
+                          </div>
+                          <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                            Official Parking QR Ticket
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-center">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={issuedTicket.qrDataUrl}
+                        alt="Parking Ticket QR Code"
+                        className="h-48 w-48 rounded-lg border border-slate-300 p-2 bg-white"
+                      />
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 print:bg-white p-3.5 text-left text-xs space-y-1.5">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Vehicle Reg No:</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {issuedTicket.vehicle.registrationNumber}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Vehicle Category:</span>
+                        <span className="font-medium text-slate-800">{issuedTicket.category.name}</span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Parking Location:</span>
+                        <span className="font-medium text-slate-800 text-right">
+                          {issuedTicket.slot.zone?.floor?.location?.name ??
+                            selectedLocationObj?.name ??
+                            "Main Facility"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Allocated Slot:</span>
+                        <span className="font-mono font-bold text-blue-700 print:text-black">
+                          {issuedTicket.slot.slotNumber}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Entry Date &amp; Time:</span>
+                        <span className="font-medium text-slate-800 text-right">
+                          {new Date(issuedTicket.session.entryTime).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div className="border-t border-dashed border-slate-300 pt-1.5 mt-1.5 flex justify-between gap-2">
+                        <span className="text-slate-500">Ticket ID:</span>
+                        <span className="font-mono font-semibold text-slate-900">
+                          {issuedTicket.ticket.ticketCode}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Session ID:</span>
+                        <span className="font-mono text-slate-800">
+                          {issuedTicket.session.sessionCode}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-[10px] text-slate-500 border-t border-dashed border-slate-300 pt-2">
+                      Retain this QR ticket for exit verification &amp; billing settlement.
+                    </p>
                   </div>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-left text-xs space-y-1.5">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Ticket Code:</span>
-                      <span className="font-mono font-semibold text-slate-900">{issuedTicket.ticket.ticketCode}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Session:</span>
-                      <span className="font-mono text-slate-800">{issuedTicket.session.sessionCode}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Vehicle:</span>
-                      <span className="font-semibold text-slate-900">{issuedTicket.vehicle.registrationNumber}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Category:</span>
-                      <span>{issuedTicket.category.name}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Allocated Slot:</span>
-                      <span className="font-mono font-bold text-blue-700">{issuedTicket.slot.slotNumber}</span>
-                    </div>
-                  </div>
-                  <Button variant="outline" onClick={() => window.print()} className="w-full">
-                    <Printer className="h-4 w-4" /> Print Ticket
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-testid="print-qr-ticket-btn"
+                    onClick={() => window.print()}
+                    className="no-print w-full max-w-sm"
+                  >
+                    <Printer className="h-4 w-4" /> Print QR Ticket
                   </Button>
                 </div>
               ) : (
-                <div className="py-12 text-center text-sm text-slate-500">
+                <div className="no-print py-12 text-center text-sm text-slate-500">
                   Submit a vehicle entry on the left to allocate a compatible slot and generate a QR ticket.
                 </div>
               )}

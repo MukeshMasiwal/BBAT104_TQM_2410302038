@@ -17,10 +17,9 @@ async function main() {
     { code: "ADMIN", name: "Admin", description: "Administrative & user management" },
     { code: "PARKING_MANAGER", name: "Parking Manager", description: "Site operations & tariffs" },
     { code: "PARKING_SUPERVISOR", name: "Parking Supervisor", description: "Shift & exception approvals" },
-    { code: "ENTRY_OPERATOR", name: "Security / Entry Operator", description: "Vehicle entry & QR issuance" },
-    { code: "EXIT_OPERATOR", name: "Exit Operator", description: "Exit verification & release" },
-    { code: "CASHIER", name: "Cashier", description: "Fee collection & shift closing" },
-    { code: "PARKING_ATTENDANT", name: "Parking Attendant / Valet", description: "Slot guidance & relocation" },
+    { code: "VALET", name: "Valet", description: "Vehicle parking, slot guidance & retrieval" },
+    { code: "CASHIER", name: "Cashier", description: "Entry/exit QR console, fee collection & shift closing" },
+    { code: "PARKING_ATTENDANT", name: "Parking Attendant", description: "Bay monitoring & guidance" },
     { code: "RESERVATION_OFFICER", name: "Reservation Officer", description: "Bookings & permits" },
     { code: "MAINTENANCE_STAFF", name: "Maintenance Staff", description: "Assets & repairs" },
     { code: "FINANCE_OFFICER", name: "Accounts / Finance Officer", description: "Reconciliation & refunds" },
@@ -55,11 +54,10 @@ async function main() {
     { email: "superadmin@parkflow.local", name: "Aarav Mehta", role: "SUPER_ADMIN", hash: adminHash, dept: "IT & Governance", desig: "Global Super Admin", empCode: "EMP-001" },
     { email: "area.main@parkflow.local", name: "Ritu Kapoor", role: "AREA_SUPER_ADMIN", hash: adminHash, dept: "Area Operations", desig: "Area Super Admin (Main)", empCode: "EMP-013" },
     { email: "area.north@parkflow.local", name: "Sanjay Gupta", role: "AREA_SUPER_ADMIN", hash: adminHash, dept: "Area Operations", desig: "Area Super Admin (North)", empCode: "EMP-014" },
-    { email: "admin@parkflow.local", name: "Priya Sharma", role: "ADMIN", hash: adminHash, dept: "Administration", desig: "System Admin", empCode: "EMP-002" },
+    { email: "admin@parkflow.local", name: "Priya Sharma", role: "ADMIN", hash: adminHash, dept: "Administration", desig: "Facility Admin (Main)", empCode: "EMP-002" },
     { email: "manager@parkflow.local", name: "Vikram Nair", role: "PARKING_MANAGER", hash: staffHash, dept: "Operations", desig: "Site Manager", empCode: "EMP-003" },
     { email: "supervisor@parkflow.local", name: "Neha Verma", role: "PARKING_SUPERVISOR", hash: staffHash, dept: "Operations", desig: "Shift Supervisor", empCode: "EMP-004" },
-    { email: "entry@parkflow.local", name: "Rohan Singh", role: "ENTRY_OPERATOR", hash: staffHash, dept: "Security", desig: "Entry Gate Operator", empCode: "EMP-005" },
-    { email: "exit@parkflow.local", name: "Karan Patel", role: "EXIT_OPERATOR", hash: staffHash, dept: "Security", desig: "Exit Gate Operator", empCode: "EMP-006" },
+    { email: "valet@parkflow.local", name: "Rohan Singh", role: "VALET", hash: staffHash, dept: "Operations", desig: "Valet", empCode: "EMP-015" },
     { email: "cashier@parkflow.local", name: "Ananya Joshi", role: "CASHIER", hash: staffHash, dept: "Billing", desig: "Senior Cashier", empCode: "EMP-007" },
     { email: "attendant@parkflow.local", name: "Suresh Yadav", role: "PARKING_ATTENDANT", hash: staffHash, dept: "Operations", desig: "Bay Attendant", empCode: "EMP-008" },
     { email: "reservation@parkflow.local", name: "Meera Iyer", role: "RESERVATION_OFFICER", hash: staffHash, dept: "Front Desk", desig: "Reservation Officer", empCode: "EMP-009" },
@@ -222,9 +220,10 @@ async function main() {
   });
   await createSlots(northZone.id, sc4W.id, "N", 8);
 
-  // Assign Area Super Admins to their respective locations (idempotent)
+  // Assign Area Super Admins & Facility Admin to their respective locations (idempotent)
   const areaMainUserId = usersMap["area.main@parkflow.local"];
   const areaNorthUserId = usersMap["area.north@parkflow.local"];
+  const facilityAdminUserId = usersMap["admin@parkflow.local"];
   const globalAdminId = usersMap["superadmin@parkflow.local"];
   if (areaMainUserId) {
     const existingMainScope = await prisma.adminScopeAssignment.count({ where: { userId: areaMainUserId } });
@@ -239,6 +238,18 @@ async function main() {
     if (existingNorthScope === 0) {
       await prisma.adminScopeAssignment.create({
         data: { userId: areaNorthUserId, scope: "LOCATION", locationId: locNorth.id, assignedBy: globalAdminId },
+      });
+    }
+  }
+  if (facilityAdminUserId) {
+    await prisma.staff.updateMany({
+      where: { userId: facilityAdminUserId, locationId: null },
+      data: { locationId: loc.id, designation: "Facility Admin (Main)" },
+    });
+    const existingAdminScope = await prisma.adminScopeAssignment.count({ where: { userId: facilityAdminUserId } });
+    if (existingAdminScope === 0) {
+      await prisma.adminScopeAssignment.create({
+        data: { userId: facilityAdminUserId, scope: "LOCATION", locationId: loc.id, assignedBy: globalAdminId },
       });
     }
   }

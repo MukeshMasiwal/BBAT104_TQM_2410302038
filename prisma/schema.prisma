@@ -18,8 +18,7 @@ enum RoleCode {
   ADMIN
   PARKING_MANAGER
   PARKING_SUPERVISOR
-  ENTRY_OPERATOR
-  EXIT_OPERATOR
+  VALET
   CASHIER
   PARKING_ATTENDANT
   RESERVATION_OFFICER
@@ -405,6 +404,7 @@ model Vehicle {
   model              String?
   color              String?
   isBlacklisted      Boolean  @default(false)
+  isSampleData       Boolean  @default(false)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 

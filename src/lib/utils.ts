@@ -1,18 +1,15 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+export {
+  normalizeVehicleNumber,
+  isValidVehicleNumber,
+  validateVehicleRegistration,
+  type VehicleValidationResult,
+  type VehicleFormatType,
+} from "./vehicle-validation";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-export function normalizeVehicleNumber(raw: string): string {
-  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-
-export function isValidVehicleNumber(raw: string): boolean {
-  const normalized = normalizeVehicleNumber(raw);
-  // Supports standard registration plates (e.g. DL01AB1234, MH12DE1433, KA05MG9999, or 5-12 alphanumeric)
-  return /^[A-Z]{2}[0-9]{1,2}[A-Z]{0,3}[0-9]{3,4}$/.test(normalized) || /^[A-Z0-9]{5,12}$/.test(normalized);
 }
 
 export function formatCurrency(amount: number | string): string {

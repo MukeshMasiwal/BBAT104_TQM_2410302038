@@ -59,14 +59,28 @@ export async function getUserScopeContext(user: SessionUser): Promise<ScopeConte
     };
   }
 
-  // Operational roles with explicit scope assignments are constrained; otherwise site-wide
+  // Operational roles with explicit scope assignments are constrained
   if (assignments.length > 0) {
     const locSet = new Set<string>();
     for (const a of assignments) {
+      if (a.scope === "GLOBAL") continue;
       if (a.locationId) locSet.add(a.locationId);
       if (a.zone?.floor?.locationId) locSet.add(a.zone.floor.locationId);
     }
     return { level: "LOCATION", locationIds: Array.from(locSet), zoneIds: null };
+  }
+
+  // Facility Admins without explicit AdminScopeAssignment fall back to their Staff location,
+  // or fail-closed (empty locationIds) so they can never view another facility's alerts/data.
+  if (user.roles.includes("ADMIN")) {
+    const staff = await prisma.staff.findUnique({
+      where: { userId: user.id },
+      select: { locationId: true },
+    });
+    if (staff?.locationId) {
+      return { level: "LOCATION", locationIds: [staff.locationId], zoneIds: null };
+    }
+    return { level: "LOCATION", locationIds: [], zoneIds: [] };
   }
 
   return { level: "GLOBAL", locationIds: null, zoneIds: null };

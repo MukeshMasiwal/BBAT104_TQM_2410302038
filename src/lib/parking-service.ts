@@ -4,7 +4,7 @@ import { prisma } from "./prisma";
 import { calculateParkingFee } from "./billing-engine";
 import { getPaymentProvider } from "./payment-provider";
 import { recordAuditLog } from "./audit";
-import { generateCode, isValidVehicleNumber, normalizeVehicleNumber } from "./utils";
+import { generateCode, normalizeVehicleNumber, validateVehicleRegistration } from "./utils";
 
 export class DomainError extends Error {
   status: number;
@@ -38,10 +38,15 @@ export interface EntryInput {
  * 4) Mints a tamper-evident HMAC-SHA256 QR pass, `ParkingSession`, `Ticket`, and `SlotStatusHistory`.
  */
 export async function processVehicleEntry(input: EntryInput) {
-  const regNo = normalizeVehicleNumber(input.registrationNumber);
-  if (!isValidVehicleNumber(regNo)) {
-    throw new DomainError("Invalid vehicle registration number format", "INVALID_PLATE", 400);
+  const validation = validateVehicleRegistration(input.registrationNumber);
+  if (!validation.valid) {
+    throw new DomainError(
+      validation.error || "Invalid vehicle registration number format",
+      "INVALID_PLATE",
+      400
+    );
   }
+  const regNo = validation.normalized;
 
   const [category, existingVehicle] = await Promise.all([
     prisma.vehicleCategory.findUnique({ where: { id: input.vehicleCategoryId } }),
@@ -132,7 +137,7 @@ export async function processVehicleEntry(input: EntryInput) {
     if (input.preferredSlotId) {
       const candidate = await tx.parkingSlot.findUnique({
         where: { id: input.preferredSlotId },
-        include: { slotCategory: true, zone: { include: { floor: true } } },
+        include: { slotCategory: true, zone: { include: { floor: { include: { location: true } } } } },
       });
       if (
         !candidate ||
@@ -170,7 +175,7 @@ export async function processVehicleEntry(input: EntryInput) {
     } else if (activeReservation?.slotId) {
       const candidate = await tx.parkingSlot.findUnique({
         where: { id: activeReservation.slotId },
-        include: { slotCategory: true, zone: { include: { floor: true } } },
+        include: { slotCategory: true, zone: { include: { floor: { include: { location: true } } } } },
       });
       if (candidate && (candidate.status === "RESERVED" || candidate.status === "AVAILABLE")) {
         const updated = await tx.parkingSlot.updateMany({
@@ -193,7 +198,7 @@ export async function processVehicleEntry(input: EntryInput) {
           },
           slotCategory: { vehicleCategoryId: category.id },
         },
-        include: { slotCategory: true, zone: { include: { floor: true } } },
+        include: { slotCategory: true, zone: { include: { floor: { include: { location: true } } } } },
         orderBy: [{ zone: { floor: { sortOrder: "asc" } } }, { slotNumber: "asc" }],
         take: 10,
       });

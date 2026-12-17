@@ -160,13 +160,13 @@ export function DashboardShell({ user, title, children }: DashboardShellProps) {
   return (
     <div className="min-h-screen flex bg-slate-50">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 border-r border-slate-200">
+      <aside className="no-print hidden lg:block w-64 shrink-0 border-r border-slate-200">
         <div className="sticky top-0 h-screen">{SidebarContent}</div>
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="no-print fixed inset-0 z-50 flex lg:hidden">
           <div
             className="fixed inset-0 bg-slate-900/60"
             onClick={() => setMobileOpen(false)}
@@ -177,7 +177,7 @@ export function DashboardShell({ user, title, children }: DashboardShellProps) {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-6">
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
@@ -215,8 +215,8 @@ export function DashboardShell({ user, title, children }: DashboardShellProps) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6">
-          <div className="mb-5">
+        <main className="flex-1 p-4 lg:p-6 print:p-0">
+          <div className="no-print mb-5">
             <h1 className="text-xl font-semibold text-slate-900 tracking-tight">{title}</h1>
           </div>
           {children}

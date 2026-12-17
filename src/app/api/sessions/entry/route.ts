@@ -7,7 +7,7 @@ import { processVehicleEntry } from "@/lib/parking-service";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
 
 const entrySchema = z.object({
-  registrationNumber: z.string().min(4, "Registration number is required"),
+  registrationNumber: z.string().min(1, "Vehicle registration number is required"),
   vehicleCategoryId: z.string().uuid("Vehicle category is required"),
   customerName: z.string().optional(),
   customerPhone: z.string().optional(),
