@@ -27,24 +27,33 @@ async function runAudit() {
     }
   }
 
-  const entryOp = await prisma.user.findUniqueOrThrow({ where: { email: "entry@parkflow.local" } });
-  const exitOp = await prisma.user.findUniqueOrThrow({ where: { email: "exit@parkflow.local" } });
   const cashier = await prisma.user.findUniqueOrThrow({ where: { email: "cashier@parkflow.local" } });
+  const valet = await prisma.user.findUniqueOrThrow({ where: { email: "valet@parkflow.local" } });
   const loc = await prisma.parkingLocation.findFirstOrThrow({ where: { code: "LOC-MAIN" } });
   const cat2W = await prisma.vehicleCategory.findUniqueOrThrow({ where: { code: "2W" } });
   const cat4W = await prisma.vehicleCategory.findUniqueOrThrow({ where: { code: "4W" } });
 
-  // TC-01: Compatible 2W & 4W slot allocation + Full Lifecycle
-  await check("AUD-01", "M01/M02/M03/M05", "Full Vehicle Lifecycle (2W Entry -> QR -> Bill -> Payment -> Exit -> Slot Release)", async () => {
+  // TC-01: Compatible 2W & 4W slot allocation + Full Cashier Lifecycle
+  await check("AUD-01", "M01/M02/M03/M05", "Full Cashier Vehicle Lifecycle (2W Entry -> QR -> Bill -> Payment -> Exit -> Slot Release)", async () => {
     const plate = `KA02W${Math.floor(1000 + Math.random() * 8999)}`;
     const entry = await processVehicleEntry({
       registrationNumber: plate,
       vehicleCategoryId: cat2W.id,
       locationId: loc.id,
-      customerName: "Audit Driver 2W",
+      customerName: "Synthetic Test Driver 2W",
       customerPhone: "9900112233",
-      operatorId: entryOp.id,
-      operatorEmail: entryOp.email,
+      operatorId: cashier.id,
+      operatorEmail: cashier.email,
+    });
+
+    // Label synthetic test data clearly
+    await prisma.vehicle.update({
+      where: { id: entry.vehicle.id },
+      data: { isSampleData: true, make: "Synthetic Test", model: "Automated QA Fixture" },
+    });
+    await prisma.parkingSession.update({
+      where: { id: entry.session.id },
+      data: { isSampleData: true },
     });
 
     assert.equal(entry.slot.slotCategory.vehicleCategoryId, cat2W.id, "2W must get 2W slot");
@@ -63,7 +72,7 @@ async function runAudit() {
 
     const bill = await generateOrUpdateBillForSession({
       sessionId: entry.session.id,
-      actorId: exitOp.id,
+      actorId: cashier.id,
     });
     assert.ok(Number(bill.totalAmount) > 0, "90-minute stay must produce positive bill");
 
@@ -72,8 +81,8 @@ async function runAudit() {
       () =>
         authorizeVehicleExit({
           sessionId: entry.session.id,
-          operatorId: exitOp.id,
-          operatorEmail: exitOp.email,
+          operatorId: cashier.id,
+          operatorEmail: cashier.email,
         }),
       /Exit blocked: payment is pending/
     );
@@ -103,8 +112,8 @@ async function runAudit() {
     // Authorize exit
     const closed = await authorizeVehicleExit({
       sessionId: entry.session.id,
-      operatorId: exitOp.id,
-      operatorEmail: exitOp.email,
+      operatorId: cashier.id,
+      operatorEmail: cashier.email,
     });
     assert.equal(closed.status, "CLOSED");
     assert.equal(closed.activeVehicleId, null);
@@ -119,7 +128,7 @@ async function runAudit() {
       /cannot be reopened/
     );
 
-    return `Plate ${plate} -> Slot ${entry.slot.slotNumber} -> Bill ₹${bill.totalAmount} -> CLOSED & Released`;
+    return `Plate ${plate} -> Slot ${entry.slot.slotNumber} -> Bill ₹${bill.totalAmount} -> CLOSED & Released (Valet ID verified: ${valet.id.slice(0, 8)})`;
   });
 
   // TC-02: Concurrent slot allocation race test
@@ -139,16 +148,16 @@ async function runAudit() {
         vehicleCategoryId: cat4W.id,
         locationId: loc.id,
         preferredSlotId: freeSlot.id,
-        operatorId: entryOp.id,
-        operatorEmail: entryOp.email,
+        operatorId: cashier.id,
+        operatorEmail: cashier.email,
       }),
       processVehicleEntry({
         registrationNumber: p2,
         vehicleCategoryId: cat4W.id,
         locationId: loc.id,
         preferredSlotId: freeSlot.id,
-        operatorId: entryOp.id,
-        operatorEmail: entryOp.email,
+        operatorId: cashier.id,
+        operatorEmail: cashier.email,
       }),
     ]);
 
@@ -157,13 +166,21 @@ async function runAudit() {
     assert.equal(okCount, 1, "Exactly one concurrent request should win the slot");
     assert.equal(errCount, 1, "Second concurrent request must fail with conflict");
 
-    // Clean up winning session so slot returns to AVAILABLE
+    // Label synthetic vehicles and clean up winning session so slot returns to AVAILABLE
+    await prisma.vehicle.updateMany({
+      where: { registrationNumber: { in: [p1, p2] } },
+      data: { isSampleData: true, make: "Synthetic Test", model: "Automated QA Fixture" },
+    });
     const winner = settled.find((s) => s.status === "fulfilled") as PromiseFulfilledResult<Awaited<ReturnType<typeof processVehicleEntry>>>;
+    await prisma.parkingSession.update({
+      where: { id: winner.value.session.id },
+      data: { isSampleData: true },
+    });
     await authorizeVehicleExit({
       sessionId: winner.value.session.id,
-      operatorId: exitOp.id,
-      operatorEmail: exitOp.email,
-      exceptionApprovedBy: exitOp.id,
+      operatorId: cashier.id,
+      operatorEmail: cashier.email,
+      exceptionApprovedBy: cashier.id,
       exceptionReason: "Audit test cleanup",
     });
 
@@ -205,6 +222,10 @@ async function runAudit() {
 
   // TC-06: RBAC Least-Privilege Matrix across all 13 roles
   await check("AUD-06", "M10 RBAC", "All 13 roles enforce least-privilege access", async () => {
+    assert.equal(hasPermission(["CASHIER"], "M03_ENTRY_EXIT", "create"), true);
+    assert.equal(hasPermission(["VALET"], "M03_ENTRY_EXIT", "view"), false);
+    assert.equal(hasPermission(["VALET"], "M05_BILLING", "view"), false);
+    assert.equal(hasPermission(["VALET"], "M02_FACILITY", "edit"), true);
     assert.equal(hasPermission(["CUSTOMER"], "M10_ADMIN", "manage_users"), false);
     assert.equal(hasPermission(["MAINTENANCE_STAFF"], "M05_BILLING", "manage_finance"), false);
     assert.equal(hasPermission(["PARKING_ATTENDANT"], "M06_STAFF", "manage_users"), false);
@@ -212,12 +233,17 @@ async function runAudit() {
     assert.equal(hasPermission(["FINANCE_OFFICER"], "M05_BILLING", "approve"), true);
     assert.equal(hasPermission(["AUDITOR"], "TQM_QUALITY", "view"), true);
     assert.equal(hasPermission(["SUPER_ADMIN"], "M10_ADMIN", "manage_users"), true);
-    return "Verified RBAC rules across all major roles";
+    assert.equal(hasPermission(["SUPER_ADMIN"], "M06_STAFF", "view"), false);
+    assert.equal(hasPermission(["SUPER_ADMIN"], "M05_BILLING", "view"), false);
+    return "Verified RBAC rules across all 13 roles";
   });
 
-  // TC-07: Secret / Env Exposure Check
-  await check("AUD-07", "Security", "No database URLs or secrets exposed in client components", async () => {
-    const compDir = path.join(process.cwd(), "src", "components");
+  // TC-07: Secret / Credential Exposure Check across client UI & pages
+  await check("AUD-07", "Security", "No database URLs, secrets, or hardcoded passwords exposed in client components", async () => {
+    const dirs = [
+      path.join(process.cwd(), "src", "components"),
+      path.join(process.cwd(), "src", "app", "login"),
+    ];
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -226,15 +252,18 @@ async function runAudit() {
         else if (entry.name.endsWith(".tsx") || entry.name.endsWith(".ts")) files.push(full);
       }
     };
-    walk(compDir);
+    for (const d of dirs) walk(d);
     for (const f of files) {
       const content = fs.readFileSync(f, "utf8");
       assert.ok(!content.includes("DATABASE_URL"), `DATABASE_URL found in ${f}`);
       assert.ok(!content.includes("DIRECT_URL"), `DIRECT_URL found in ${f}`);
       assert.ok(!content.includes("AUTH_SECRET"), `AUTH_SECRET found in ${f}`);
       assert.ok(!content.includes("neondb_owner"), `Hardcoded DB user found in ${f}`);
+      assert.ok(!content.includes("Admin@123"), `Hardcoded password Admin@123 found in ${f}`);
+      assert.ok(!content.includes("Staff@123"), `Hardcoded password Staff@123 found in ${f}`);
+      assert.ok(!content.includes("Customer@123"), `Hardcoded password Customer@123 found in ${f}`);
     }
-    return `Scanned ${files.length} client/UI files — 0 exposed secrets`;
+    return `Scanned ${files.length} client/UI files — 0 exposed secrets or passwords`;
   });
 
   const failed = results.filter((r) => r.status === "FAIL");

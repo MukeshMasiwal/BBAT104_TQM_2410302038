@@ -4,8 +4,8 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
   test("Area Super Admin (Main) cannot view or mutate North location via any API route", async ({ page }) => {
     // 1. Fetch LOC-NORTH id via Global Super Admin first
     await page.goto("/login");
-    await page.getByText("Global Super Admin", { exact: true }).click();
-    await page.getByRole("button", { name: "Sign In" }).click();
+    await page.getByTestId("demo-account-grid").getByText("Global Super Admin", { exact: true }).click();
+    await page.getByTestId("demo-signin-btn").click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
     const { locNorthId, northSlotId, northName, northComplaintId, northDefectId } = await page.evaluate(async () => {
@@ -56,9 +56,10 @@ test.describe("Multi-Area Data Isolation & Cross-Area Penetration Audit", () => 
     await page.getByTestId("header-logout-btn").click();
     await expect(page).toHaveURL(/\/login/);
 
-    // 2. Log in as Area Super Admin (Main) — assigned ONLY to LOC-MAIN
-    await page.getByText("Area Super Admin (Main)", { exact: true }).click();
-    await page.getByRole("button", { name: "Sign In" }).click();
+    // 2. Log in as Area Super Admin (Main) via credentials — assigned ONLY to LOC-MAIN
+    await page.getByPlaceholder("user@parkflow.local").fill("area.main@parkflow.local");
+    await page.getByPlaceholder("••••••••").fill("Admin@123");
+    await page.getByRole("button", { name: "Sign In", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 
     const checks = await page.evaluate(

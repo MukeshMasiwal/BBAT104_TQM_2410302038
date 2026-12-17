@@ -5,9 +5,12 @@ import { ROLE_LABELS, PERMISSION_MATRIX } from "@/lib/rbac";
 import { PROCESS_FMEA_ROWS } from "@/components/modules/tqm-tools-panel";
 
 describe("Q10 Documentation & TQM Quality Integrity", () => {
-  it("defines exactly 14 RBAC roles with non-empty labels and permission entries", () => {
+  it("defines exactly 13 RBAC roles (including unified Valet) with non-empty labels and permission entries", () => {
     const roles = Object.keys(ROLE_LABELS);
-    expect(roles.length).toBe(14);
+    expect(roles.length).toBe(13);
+    expect(roles).toContain("VALET");
+    expect(roles).not.toContain("ENTRY_OPERATOR");
+    expect(roles).not.toContain("EXIT_OPERATOR");
     for (const r of roles) {
       expect(ROLE_LABELS[r as keyof typeof ROLE_LABELS].length).toBeGreaterThan(2);
       expect(PERMISSION_MATRIX[r as keyof typeof PERMISSION_MATRIX]).toBeDefined();
