@@ -7,6 +7,7 @@ import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
+import { isCustomerOnly } from "@/lib/rbac";
 
 const requestRefundSchema = z.object({
   paymentId: z.string().uuid(),
@@ -23,10 +24,26 @@ const reviewRefundSchema = z.object({
 export async function GET() {
   try {
     const user = await requirePermission("M05_BILLING", "view");
-    const scope = await getUserScopeContext(user);
-    const where = scope.locationIds
-      ? { payment: { bill: { session: { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } } } }
-      : {};
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer ? { locationIds: null } : await getUserScopeContext(user);
+
+    let where: Record<string, unknown> = {};
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer) {
+        return NextResponse.json({ items: [] });
+      }
+      where = { payment: { bill: { session: { vehicle: { customerId: ownCustomer.id } } } } };
+    } else if (scope.locationIds) {
+      where = {
+        payment: {
+          bill: { session: { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } },
+        },
+      };
+    }
 
     const refunds = await prisma.refund.findMany({
       where,

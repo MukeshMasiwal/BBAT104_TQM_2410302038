@@ -40,7 +40,13 @@ interface Location {
   floors: Floor[];
 }
 
-export function FacilityClient({ canEdit }: { canEdit: boolean }) {
+export function FacilityClient({
+  canEdit,
+  isCustomer = false,
+}: {
+  canEdit: boolean;
+  isCustomer?: boolean;
+}) {
   const [locations, setLocations] = useState<Location[]>([]);
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedSlot, setSelectedSlot] = useState<Slot | null>(null);
@@ -114,15 +120,28 @@ export function FacilityClient({ canEdit }: { canEdit: boolean }) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {["ALL", "AVAILABLE", "OCCUPIED", "RESERVED", "BLOCKED", "MAINTENANCE"].map((st) => (
+        <div className="flex flex-wrap gap-2" data-testid="facility-status-filters">
+          {(isCustomer
+            ? [
+                { key: "ALL", label: "All" },
+                { key: "AVAILABLE", label: "Available" },
+              ]
+            : [
+                { key: "ALL", label: "ALL" },
+                { key: "AVAILABLE", label: "AVAILABLE" },
+                { key: "OCCUPIED", label: "OCCUPIED" },
+                { key: "RESERVED", label: "RESERVED" },
+                { key: "BLOCKED", label: "BLOCKED" },
+                { key: "MAINTENANCE", label: "MAINTENANCE" },
+              ]
+          ).map((st) => (
             <Button
-              key={st}
+              key={st.key}
               size="sm"
-              variant={statusFilter === st ? "primary" : "outline"}
-              onClick={() => setStatusFilter(st)}
+              variant={statusFilter === st.key ? "primary" : "outline"}
+              onClick={() => setStatusFilter(st.key)}
             >
-              {st}
+              {st.label}
             </Button>
           ))}
         </div>

@@ -7,6 +7,7 @@ import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
+import { isCustomerOnly } from "@/lib/rbac";
 
 const createComplaintSchema = z.object({
   category: z.string().min(2),
@@ -27,17 +28,68 @@ const updateComplaintSchema = z.object({
 export async function GET(request: Request) {
   try {
     const user = await requirePermission("M09_COMPLAINTS", "view");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const requestedLocationId = searchParams.get("locationId");
 
-    if (requestedLocationId) {
+    if (requestedLocationId && !isCustomer) {
       assertLocationAccess(scope, requestedLocationId);
+    }
+
+    const locWhere = scope.locationIds
+      ? { id: { in: scope.locationIds }, isActive: true }
+      : { isActive: true };
+
+    // Strict customer ownership isolation: customers only ever see their own complaints,
+    // incident reports, and support tickets (never global operational cases).
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+
+      const [complaints, incidents, supportTickets, locations] = await Promise.all([
+        ownCustomer
+          ? prisma.complaint.findMany({
+              where: {
+                customerId: ownCustomer.id,
+                ...(requestedLocationId ? { locationId: requestedLocationId } : {}),
+              },
+              include: {
+                customer: true,
+                location: { select: { id: true, code: true, name: true } },
+                assignee: { select: { name: true, email: true } },
+                updates: { orderBy: { createdAt: "desc" } },
+              },
+              orderBy: { createdAt: "desc" },
+              take: 50,
+            })
+          : Promise.resolve([]),
+        prisma.incident.findMany({
+          where: { reportedBy: { in: [user.id, user.email] } },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        }),
+        prisma.supportTicket.findMany({
+          where: { createdBy: { in: [user.id, user.email] } },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        }),
+        prisma.parkingLocation.findMany({
+          where: { isActive: true },
+          select: { id: true, code: true, name: true },
+          orderBy: { name: "asc" },
+        }),
+      ]);
+
+      return NextResponse.json({ complaints, incidents, supportTickets, locations });
     }
 
     const locIds = requestedLocationId ? [requestedLocationId] : scope.locationIds;
     const complaintWhere = locIds ? { locationId: { in: locIds } } : {};
-    const locWhere = scope.locationIds ? { id: { in: scope.locationIds }, isActive: true } : { isActive: true };
 
     const [complaints, incidents, supportTickets, locations] = await Promise.all([
       prisma.complaint.findMany({
@@ -69,15 +121,47 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M09_COMPLAINTS", "create");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const body = await request.json();
     const data = createComplaintSchema.parse(body);
 
     const targetLocationId = data.locationId ?? scope.locationIds?.[0] ?? null;
-    if (targetLocationId) {
-      assertLocationAccess(scope, targetLocationId);
-    } else if (scope.locationIds !== null) {
-      throw new AuthorizationError("Forbidden: no assigned location scope for complaint creation", 403);
+    if (!isCustomer) {
+      if (targetLocationId) {
+        assertLocationAccess(scope, targetLocationId);
+      } else if (scope.locationIds !== null) {
+        throw new AuthorizationError("Forbidden: no assigned location scope for complaint creation", 403);
+      }
+    }
+
+    let resolvedCustomerId = data.customerId || null;
+    if (isCustomer) {
+      let ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (data.customerId && (!ownCustomer || data.customerId !== ownCustomer.id)) {
+        throw new AuthorizationError(
+          "Forbidden: customers can only submit complaints under their own account",
+          403
+        );
+      }
+      if (!ownCustomer) {
+        ownCustomer = await prisma.customer.create({
+          data: {
+            userId: user.id,
+            fullName: user.name,
+            phone: "0000000000",
+            email: user.email,
+            isGuest: false,
+          },
+          select: { id: true },
+        });
+      }
+      resolvedCustomerId = ownCustomer.id;
     }
 
     const complaint = await prisma.complaint.create({
@@ -87,7 +171,7 @@ export async function POST(request: Request) {
         priority: data.priority,
         subject: data.subject,
         description: data.description,
-        customerId: data.customerId || null,
+        customerId: resolvedCustomerId,
         locationId: targetLocationId,
         status: "OPEN",
         updates: {

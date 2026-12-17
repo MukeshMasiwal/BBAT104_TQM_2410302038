@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth";
+import { AuthorizationError, requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
+import { isCustomerOnly } from "@/lib/rbac";
 
 const createPermitSchema = z.object({
   permitTypeId: z.string().uuid(),
-  customerId: z.string().uuid(),
+  customerId: z.string().uuid().optional(),
   vehicleId: z.string().uuid(),
   locationId: z.string().uuid(),
 });
@@ -17,12 +18,28 @@ const createPermitSchema = z.object({
 export async function GET() {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "view");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const locFilter = scope.locationIds ? { locationId: { in: scope.locationIds } } : {};
+
+    let ownerFilter: Record<string, unknown> = {};
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer) {
+        const permitTypes = await prisma.permitType.findMany({ orderBy: { durationDays: "asc" } });
+        return NextResponse.json({ items: [], permitTypes });
+      }
+      ownerFilter = { customerId: ownCustomer.id };
+    }
 
     const [items, permitTypes] = await Promise.all([
       prisma.permit.findMany({
-        where: locFilter,
+        where: { ...locFilter, ...ownerFilter },
         include: {
           permitType: true,
           customer: true,
@@ -43,11 +60,47 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "create");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const body = await request.json();
     const data = createPermitSchema.parse(body);
 
-    assertLocationAccess(scope, data.locationId);
+    if (!isCustomer) {
+      assertLocationAccess(scope, data.locationId);
+    }
+
+    const vehicle = await prisma.vehicle.findUnique({ where: { id: data.vehicleId } });
+    if (!vehicle) {
+      return NextResponse.json({ error: "Vehicle not found" }, { status: 404 });
+    }
+
+    let resolvedCustomerId: string;
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer) {
+        throw new AuthorizationError("Forbidden: customer profile is required", 403);
+      }
+      if (data.customerId && data.customerId !== ownCustomer.id) {
+        throw new AuthorizationError("Forbidden: cannot issue a permit for another customer", 403);
+      }
+      if (!vehicle.customerId || vehicle.customerId !== ownCustomer.id) {
+        throw new AuthorizationError(
+          "Forbidden: you can only create parking permits for your own registered vehicles",
+          403
+        );
+      }
+      resolvedCustomerId = ownCustomer.id;
+    } else {
+      if (!data.customerId) {
+        return NextResponse.json({ error: "Customer is required" }, { status: 400 });
+      }
+      resolvedCustomerId = data.customerId;
+    }
 
     const permitType = await prisma.permitType.findUnique({ where: { id: data.permitTypeId } });
     if (!permitType) {
@@ -61,7 +114,7 @@ export async function POST(request: Request) {
       data: {
         permitNumber: generateCode("PRM"),
         permitTypeId: data.permitTypeId,
-        customerId: data.customerId,
+        customerId: resolvedCustomerId,
         vehicleId: data.vehicleId,
         locationId: data.locationId,
         validFrom,
@@ -74,6 +127,7 @@ export async function POST(request: Request) {
     await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
+      locationId: data.locationId,
       action: "PERMIT_ISSUED",
       module: "M04_RESERVATIONS",
       entityType: "Permit",

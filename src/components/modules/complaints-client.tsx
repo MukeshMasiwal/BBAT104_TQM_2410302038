@@ -6,7 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 
-export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
+export function ComplaintsClient({
+  canEdit,
+  isCustomer = false,
+}: {
+  canEdit: boolean;
+  isCustomer?: boolean;
+}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [complaints, setComplaints] = useState<any[]>([]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -144,7 +150,7 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Registered Cases</CardTitle>
+          <CardTitle>{isCustomer ? "My Submitted Cases" : "Registered Cases"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -185,7 +191,9 @@ export function ComplaintsClient({ canEdit }: { canEdit: boolean }) {
                 {complaints.length === 0 && (
                   <tr>
                     <td colSpan={7} className="px-4 py-6 text-center text-slate-500">
-                      No complaints found in your assigned scope.
+                      {isCustomer
+                        ? "You have not submitted any complaints or support requests yet."
+                        : "No complaints found in your assigned scope."}
                     </td>
                   </tr>
                 )}

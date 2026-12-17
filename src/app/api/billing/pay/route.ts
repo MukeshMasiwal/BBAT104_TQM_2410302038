@@ -5,6 +5,7 @@ import { handleApiError } from "@/lib/api-handler";
 import { collectPayment } from "@/lib/parking-service";
 import { prisma } from "@/lib/prisma";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
+import { isCustomerOnly } from "@/lib/rbac";
 
 const paySchema = z.object({
   billId: z.string().uuid(),
@@ -16,14 +17,30 @@ const paySchema = z.object({
 export async function GET(request: Request) {
   try {
     const user = await requirePermission("M05_BILLING", "view");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer ? { locationIds: null } : await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const page = Math.max(1, Number(searchParams.get("page") || 1));
     const pageSize = Math.min(50, Math.max(1, Number(searchParams.get("pageSize") || 20)));
 
-    const where = scope.locationIds
-      ? { bill: { session: { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } } }
-      : {};
+    let ownerFilter: Record<string, unknown> = {};
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer) {
+        const methods = await prisma.paymentMethod.findMany({ where: { isActive: true } });
+        return NextResponse.json({ items: [], total: 0, page, pageSize, methods });
+      }
+      ownerFilter = { bill: { session: { vehicle: { customerId: ownCustomer.id } } } };
+    }
+
+    const where = isCustomer
+      ? ownerFilter
+      : scope.locationIds
+        ? { bill: { session: { slot: { zone: { floor: { locationId: { in: scope.locationIds } } } } } } }
+        : {};
 
     const [items, total, methods] = await Promise.all([
       prisma.payment.findMany({

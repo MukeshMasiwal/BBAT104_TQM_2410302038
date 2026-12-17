@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth";
+import { AuthorizationError, requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
 import { generateCode } from "@/lib/utils";
 import { DomainError } from "@/lib/parking-service";
 import { assertLocationAccess, getUserScopeContext } from "@/lib/scope";
+import { isCustomerOnly } from "@/lib/rbac";
 
 const createReservationSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().uuid().optional(),
   vehicleId: z.string().uuid(),
   locationId: z.string().uuid(),
   slotId: z.string().uuid().optional().nullable(),
@@ -24,20 +25,34 @@ const updateReservationSchema = z.object({
 });
 
 /**
- * Lists reservations within the caller's authorized location scope (`GET /api/reservations`).
- * Proactively expires elapsed `CONFIRMED` bookings (`endTime < now`) before returning rows
- * so stale reservations never silently consume booking capacity.
+ * Lists reservations within the caller's authorized location/ownership scope (`GET /api/reservations`).
+ * Customers receive strictly their own reservations; staff receive scoped location reservations.
  */
 export async function GET(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "view");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status") || "";
     const locationId = searchParams.get("locationId");
 
-    if (locationId) {
+    if (locationId && !isCustomer) {
       assertLocationAccess(scope, locationId);
+    }
+
+    let ownerFilter: Record<string, unknown> = {};
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer) {
+        return NextResponse.json({ items: [] });
+      }
+      ownerFilter = { customerId: ownCustomer.id };
     }
 
     const locFilter = locationId
@@ -51,6 +66,7 @@ export async function GET(request: Request) {
     await prisma.reservation.updateMany({
       where: {
         ...locFilter,
+        ...ownerFilter,
         status: "CONFIRMED",
         endTime: { lt: now },
       },
@@ -60,6 +76,7 @@ export async function GET(request: Request) {
     const items = await prisma.reservation.findMany({
       where: {
         ...locFilter,
+        ...ownerFilter,
         ...(status ? { status: status as never } : {}),
       },
       include: {
@@ -80,17 +97,22 @@ export async function GET(request: Request) {
 
 /**
  * Creates a capacity-checked reservation (`POST /api/reservations`).
- * Compares compatible operational slot count against overlapping active bookings
- * `[startTime < end && endTime > start]` to guarantee zero overbooking at the DB layer.
+ * Enforces strict backend vehicle & customer ownership checks for Customer accounts
+ * to prevent cross-customer vehicle access via direct API requests.
  */
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "create");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const body = await request.json();
     const data = createReservationSchema.parse(body);
 
-    assertLocationAccess(scope, data.locationId);
+    if (!isCustomer) {
+      assertLocationAccess(scope, data.locationId);
+    }
 
     const start = new Date(data.startTime);
     const end = new Date(data.endTime);
@@ -100,6 +122,38 @@ export async function POST(request: Request) {
 
     const vehicle = await prisma.vehicle.findUnique({ where: { id: data.vehicleId } });
     if (!vehicle) throw new DomainError("Vehicle not found", "VEHICLE_NOT_FOUND", 404);
+
+    let resolvedCustomerId: string;
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer) {
+        throw new AuthorizationError(
+          "Forbidden: customer profile is required before creating reservations",
+          403
+        );
+      }
+      if (data.customerId && data.customerId !== ownCustomer.id) {
+        throw new AuthorizationError(
+          "Forbidden: cannot create a reservation for another customer account",
+          403
+        );
+      }
+      if (!vehicle.customerId || vehicle.customerId !== ownCustomer.id) {
+        throw new AuthorizationError(
+          "Forbidden: you can only create reservations for vehicles belonging to your own account",
+          403
+        );
+      }
+      resolvedCustomerId = ownCustomer.id;
+    } else {
+      if (!data.customerId) {
+        throw new DomainError("Customer is required", "CUSTOMER_REQUIRED", 400);
+      }
+      resolvedCustomerId = data.customerId;
+    }
 
     // Prevent overbooking: check compatible capacity vs overlapping reservations
     const totalCompatibleSlots = await prisma.parkingSlot.count({
@@ -150,7 +204,7 @@ export async function POST(request: Request) {
     const reservation = await prisma.reservation.create({
       data: {
         reservationCode: generateCode("RES"),
-        customerId: data.customerId,
+        customerId: resolvedCustomerId,
         vehicleId: data.vehicleId,
         locationId: data.locationId,
         slotId: data.slotId || null,
@@ -165,6 +219,7 @@ export async function POST(request: Request) {
     await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
+      locationId: data.locationId,
       action: "RESERVATION_CREATED",
       module: "M04_RESERVATIONS",
       entityType: "Reservation",
@@ -181,7 +236,10 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const user = await requirePermission("M04_RESERVATIONS", "edit");
-    const scope = await getUserScopeContext(user);
+    const isCustomer = isCustomerOnly(user.roles);
+    const scope = isCustomer
+      ? { level: "GLOBAL" as const, locationIds: null, zoneIds: null }
+      : await getUserScopeContext(user);
     const body = await request.json();
     const data = updateReservationSchema.parse(body);
 
@@ -189,7 +247,21 @@ export async function PATCH(request: Request) {
     if (!existing) {
       throw new DomainError("Reservation not found", "RESERVATION_NOT_FOUND", 404);
     }
-    assertLocationAccess(scope, existing.locationId);
+
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        select: { id: true },
+      });
+      if (!ownCustomer || existing.customerId !== ownCustomer.id) {
+        throw new AuthorizationError(
+          "Forbidden: you can only modify your own reservations",
+          403
+        );
+      }
+    } else {
+      assertLocationAccess(scope, existing.locationId);
+    }
 
     const updated = await prisma.reservation.update({
       where: { id: data.id },
@@ -199,6 +271,7 @@ export async function PATCH(request: Request) {
     await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
+      locationId: existing.locationId,
       action: "RESERVATION_UPDATED",
       module: "M04_RESERVATIONS",
       entityType: "Reservation",

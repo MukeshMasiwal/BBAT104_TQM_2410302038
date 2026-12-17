@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,16 +12,23 @@ interface Props {
   vehicles: { id: string; registrationNumber: string; category: { name: string } }[];
   locations: { id: string; name: string }[];
   canCreate: boolean;
+  isCustomer?: boolean;
 }
 
-export function ReservationsClient({ customers, vehicles, locations, canCreate }: Props) {
+export function ReservationsClient({
+  customers,
+  vehicles,
+  locations,
+  canCreate,
+  isCustomer = false,
+}: Props) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [reservations, setReservations] = useState<any[]>([]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [permits, setPermits] = useState<any[]>([]);
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
   const [vehicleId, setVehicleId] = useState(vehicles[0]?.id ?? "");
-  const [locationId] = useState(locations[0]?.id ?? "");
+  const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const [startTime, setStartTime] = useState(() => new Date(Date.now() + 3600000).toISOString().slice(0, 16));
   const [endTime, setEndTime] = useState(() => new Date(Date.now() + 10800000).toISOString().slice(0, 16));
   const [err, setErr] = useState("");
@@ -52,6 +60,10 @@ export function ReservationsClient({ customers, vehicles, locations, canCreate }
     e.preventDefault();
     setErr("");
     setMsg("");
+    if (!vehicleId) {
+      setErr("Please select one of your registered vehicles first.");
+      return;
+    }
     const res = await fetch("/api/reservations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -83,62 +95,102 @@ export function ReservationsClient({ customers, vehicles, locations, canCreate }
             <CardTitle>Create Advance Reservation (Capacity Checked)</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleCreateReservation} className="grid gap-3 sm:grid-cols-5 items-end">
-              <div>
-                <label className="text-xs font-medium text-slate-700">Customer *</label>
-                <select
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
-                >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.fullName}
-                    </option>
-                  ))}
-                </select>
+            {isCustomer && vehicles.length === 0 ? (
+              <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+                <span>You need to register a vehicle under your account before creating a reservation.</span>
+                <Link href="/dashboard/customers" className="font-semibold text-blue-700 underline">
+                  Register Vehicle →
+                </Link>
               </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700">Vehicle *</label>
-                <select
-                  value={vehicleId}
-                  onChange={(e) => setVehicleId(e.target.value)}
-                  className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
-                >
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.registrationNumber} ({v.category.name})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700">Start Time *</label>
-                <Input
-                  type="datetime-local"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="mt-1"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-slate-700">End Time *</label>
-                <Input
-                  type="datetime-local"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="mt-1"
-                />
-              </div>
-              <Button type="submit">Confirm Booking</Button>
-            </form>
+            ) : (
+              <form onSubmit={handleCreateReservation} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6 items-end">
+                {!isCustomer ? (
+                  <div>
+                    <label className="text-xs font-medium text-slate-700">Customer *</label>
+                    <select
+                      value={customerId}
+                      onChange={(e) => setCustomerId(e.target.value)}
+                      className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-xs font-medium text-slate-700">Account Holder</label>
+                    <Input
+                      readOnly
+                      value={customers[0]?.fullName ?? ""}
+                      className="mt-1 bg-slate-50"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="text-xs font-medium text-slate-700">
+                    {isCustomer ? "My Vehicle *" : "Vehicle *"}
+                  </label>
+                  <select
+                    required
+                    aria-label="Vehicle"
+                    value={vehicleId}
+                    onChange={(e) => setVehicleId(e.target.value)}
+                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {vehicles.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.registrationNumber} ({v.category.name})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-700">Location *</label>
+                  <select
+                    required
+                    aria-label="Location"
+                    value={locationId}
+                    onChange={(e) => setLocationId(e.target.value)}
+                    className="mt-1 flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {locations.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-700">Start Time *</label>
+                  <Input
+                    type="datetime-local"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-700">End Time *</label>
+                  <Input
+                    type="datetime-local"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <Button type="submit">Confirm Booking</Button>
+              </form>
+            )}
           </CardContent>
         </Card>
       )}
 
       <Card>
         <CardHeader>
-          <CardTitle>Reservations</CardTitle>
+          <CardTitle>{isCustomer ? "My Reservations" : "Reservations"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -168,6 +220,13 @@ export function ReservationsClient({ customers, vehicles, locations, canCreate }
                     </td>
                   </tr>
                 ))}
+                {reservations.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                      No reservations found.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -176,7 +235,7 @@ export function ReservationsClient({ customers, vehicles, locations, canCreate }
 
       <Card>
         <CardHeader>
-          <CardTitle>Active & Issued Permits / Passes</CardTitle>
+          <CardTitle>{isCustomer ? "My Permits / Passes" : "Active & Issued Permits / Passes"}</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
@@ -204,6 +263,13 @@ export function ReservationsClient({ customers, vehicles, locations, canCreate }
                     </td>
                   </tr>
                 ))}
+                {permits.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-slate-500">
+                      No permits found.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

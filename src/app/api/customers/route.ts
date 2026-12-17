@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/auth";
+import { AuthorizationError, requirePermission } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-handler";
 import { recordAuditLog } from "@/lib/audit";
+import { isCustomerOnly } from "@/lib/rbac";
 
 const createCustomerSchema = z.object({
   fullName: z.string().min(2, "Full name is required"),
@@ -15,11 +16,25 @@ const createCustomerSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    await requirePermission("M01_CUSTOMERS", "view");
+    const user = await requirePermission("M01_CUSTOMERS", "view");
+    const isCustomer = isCustomerOnly(user.roles);
     const { searchParams } = new URL(request.url);
     const q = searchParams.get("q")?.trim() || "";
     const page = Math.max(1, Number(searchParams.get("page") || 1));
     const pageSize = Math.min(50, Math.max(1, Number(searchParams.get("pageSize") || 20)));
+
+    if (isCustomer) {
+      const ownCustomer = await prisma.customer.findUnique({
+        where: { userId: user.id },
+        include: { vehicles: { include: { category: true } } },
+      });
+      return NextResponse.json({
+        items: ownCustomer ? [ownCustomer] : [],
+        total: ownCustomer ? 1 : 0,
+        page: 1,
+        pageSize,
+      });
+    }
 
     const where = q
       ? {
@@ -51,6 +66,13 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const user = await requirePermission("M01_CUSTOMERS", "create");
+    if (isCustomerOnly(user.roles)) {
+      throw new AuthorizationError(
+        "Forbidden: customers cannot create other customer records",
+        403
+      );
+    }
+
     const body = await request.json();
     const data = createCustomerSchema.parse(body);
 
